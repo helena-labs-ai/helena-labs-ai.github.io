@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pixel · discussion</title>
+<style>
+  :root{color-scheme:dark}
+  html,body{margin:0;width:100%;height:100%;background:#12101c;color:#eee;font-family:system-ui,-apple-system,Segoe UI,sans-serif;overflow:hidden}
+  #app{position:relative;display:flex;flex-direction:column;width:100%;height:100%;max-width:100vw;overflow:hidden}
+  #stage{position:relative;flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;padding:52px 8px 4px}
+  canvas#c{width:auto;height:auto;max-width:100%;max-height:100%;aspect-ratio:480/600;touch-action:none;display:block;flex:0 1 auto}
+  #bubble{position:absolute;top:54px;left:50%;transform:translateX(-50%);bottom:auto;width:max-content;max-width:min(320px,90vw);max-height:96px;overflow:auto;background:#fff8e8;color:#2a2230;padding:8px 14px;border-radius:18px;font-size:16px;line-height:1.3;opacity:0;transition:opacity .25s;pointer-events:none;text-align:center;white-space:normal;overflow-wrap:anywhere;z-index:3;box-shadow:0 6px 22px #0007}
+  #bubble.on{opacity:1}
+  #bubble.long{font-size:14px;max-height:80px}
+  #mute{position:absolute;top:8px;right:10px;background:#0008;border:1px solid #fff3;color:#fff;font-size:20px;border-radius:50%;width:44px;height:44px;min-width:44px;min-height:44px;cursor:pointer;z-index:5}
+  #hud{position:absolute;left:8px;right:8px;bottom:2px;text-align:center;font-size:12px;opacity:.6;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #bar{flex:0 0 auto;width:100%;background:#1a1627;border-top:1px solid #ffffff1a;padding:8px max(10px,env(safe-area-inset-left)) calc(8px + env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-right));box-sizing:border-box}
+  #chips{display:flex;gap:8px;flex-wrap:wrap;padding-bottom:6px;scrollbar-width:none}
+  #chips::-webkit-scrollbar{display:none}
+  .chip{flex:0 0 auto;min-width:80px;min-height:44px;padding:8px 12px;border-radius:22px;border:1px solid #ffffff2b;background:#29233b;color:#fff;font-size:16px;cursor:pointer;touch-action:manipulation}
+  .chip:active{background:#3b3152}
+  #form{display:flex;gap:6px;width:100%}
+  #msg{flex:1;min-width:0;height:48px;padding:10px 14px;border-radius:24px;border:1px solid #fff3;background:#0008;color:#fff;font-size:16px;outline:none;box-sizing:border-box}
+  #msg:focus{border-color:#e8a23c}
+  #send{height:48px;min-width:76px;padding:0 16px;border-radius:24px;border:0;background:#e8a23c;color:#2a1a00;font-weight:700;font-size:16px;cursor:pointer;touch-action:manipulation}
+  #send:disabled{opacity:.5;cursor:wait}
+  #histToggle,#clearHist{min-height:44px;padding:0 12px;margin-top:6px;border-radius:20px;border:1px solid #ffffff2b;background:#231d33;color:#eee;font-size:15px;cursor:pointer}
+  #histToggle{margin-right:6px}
+  #history{display:none;max-height:150px;overflow:auto;margin-top:6px;padding:8px 10px;background:#0f0d18;border-radius:12px;font-size:14px;line-height:1.4}
+  #history.on{display:block}
+  #history p{margin:0 0 6px;overflow-wrap:anywhere}
+  #history b{color:#ffcf8a}
+  #note{font-size:13px;opacity:.65;margin-top:6px;text-align:center}
+  @media (max-width:420px){#stage{padding-top:48px}#bubble{top:48px;max-width:88vw}#hud{font-size:11px}}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="c" width="480" height="600" aria-label="Pixel le chat"></canvas>
+    <div id="bubble" role="status" aria-live="polite"></div>
+    <div id="hud"></div>
+    <button id="mute" title="Son" aria-label="Couper le son">🔊</button>
+  </div>
+  <div id="bar">
+    <div id="chips">
+      <button class="chip" data-msg="Croquettes pour toi !" type="button">🐟 Croquettes</button>
+      <button class="chip" data-msg="On joue à la balle ?" type="button">🧶 Jouer</button>
+      <button class="chip" data-msg="Tu es mignon, je te fais un câlin !" type="button">🤍 Câlin</button>
+      <button class="chip" data-msg="Bonne nuit, fais dodo..." type="button">😴 Dodo</button>
+    </div>
+    <form id="form" autocomplete="off">
+      <input id="msg" type="text" maxlength="120" placeholder="Parle à Pixel…" aria-label="Parle à Pixel">
+      <button id="send" type="button">Miaou</button>
+    </form>
+    <div>
+      <button id="histToggle" type="button" aria-expanded="false">Historique</button>
+      <button id="clearHist" type="button">Nouvelle conversation</button>
+    </div>
+    <div id="history"></div>
+    <div id="note">Pixel tourne dans ton navigateur : rien n'est envoyé.</div>
+  </div>
+</div>
+<script>
+(function(){
+  var cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  var W = cv.width, H = cv.height;
+  var bubble = document.getElementById('bubble'), hud = document.getElementById('hud');
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var generation = window.__gen = {active:false};
+
+  // heure : ?hour=21 (ou #hour=21) pour tester ; les autres paramètres restent acceptés
+  var qs = location.search + location.hash;
+  var qsHour = qs.match(/hour=(\d+)/);
+  function hourNow(){ return qsHour ? parseInt(qsHour[1],10) : new Date().getHours(); }
+  function moodOf(h){
+    if (h >= 6 && h < 10) return 'traine';
+    if (h >= 10 && h < 18) return 'curieux';
+    if (h >= 18 && h < 23) return 'fou';
+    return 'dort';
+  }
+
+  var P = {
+    state: 'idle', t: 0, mood: moodOf(hourNow()),
+    look: {x:0,y:0}, target: {x:0,y:0},
+    open: 1, openGoal: 1, petting: 0, affection: 0,
+    pointer: {x:W/2,y:H/2,in:false,last:-99},
+    nextAction: 6, blinkT: 3, time: 0,
+    tail: 0, msg: '', earTwitch: 0, talkT: 0
+  };
+  window.pixel = P;
+
+  var wq = qs.match(/weather=(\w+)/);
+  P.weather = wq ? wq[1] : 'cloud'; P.temp = null; P.isDay = (hourNow()>=7 && hourNow()<18);
+  var WLABEL = {rain:'pluie',clear:'ciel dégagé',cloud:'nuageux',snow:'neige',storm:'orage',fog:'brouillard'};
+
+  // ---------- sons (WebAudio, synthèse, aucun fichier) ----------
+  var Snd = (function(){
+    var ac=null, muted=false, master=null, purr=null, lastMeow=-9, noiseBuf=null;
+    var stats={meow:0,purr:0,yawn:0,trill:0,init:0};
+    function init(){
+      if(!ac){
+        var C=window.AudioContext||window.webkitAudioContext; if(!C) return;
+        ac=new C(); master=ac.createGain(); master.gain.value=muted?0:0.8; master.connect(ac.destination);
+        var n=ac.sampleRate*2, b=ac.createBuffer(1,n,ac.sampleRate), d=b.getChannelData(0);
+        for(var i=0;i<n;i++) d[i]=Math.random()*2-1; noiseBuf=b; stats.init++;
+      }
+      if(ac.state==='suspended') ac.resume();
+    }
+    function ok(){ return ac && !muted; }
+    function meow(pitch, dur, vol){
+      if(!ok()) return; var now=ac.currentTime; if(now-lastMeow<0.4) return; lastMeow=now; stats.meow++;
+      pitch=(pitch||1)*(0.94+Math.random()*0.12); dur=(dur||0.7)*(0.92+Math.random()*0.2); vol=vol||0.5;
+      var o=ac.createOscillator(); o.type='sawtooth';
+      o.frequency.setValueAtTime(420*pitch,now);
+      o.frequency.exponentialRampToValueAtTime(820*pitch,now+dur*0.3);
+      o.frequency.exponentialRampToValueAtTime(470*pitch,now+dur);
+      var vib=ac.createOscillator(), vg=ac.createGain(); vib.frequency.value=5.5+Math.random(); vg.gain.value=7*pitch; vib.connect(vg); vg.connect(o.frequency);
+      var f=ac.createBiquadFilter(); f.type='bandpass'; f.Q.value=3;
+      f.frequency.setValueAtTime(700,now); f.frequency.linearRampToValueAtTime(1900,now+dur*0.35); f.frequency.linearRampToValueAtTime(900,now+dur);
+      var lp=ac.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=2800; lp.Q.value=0.5;
+      var g=ac.createGain(); g.gain.setValueAtTime(0.0001,now);
+      g.gain.exponentialRampToValueAtTime(vol,now+0.07); g.gain.setValueAtTime(vol*0.9,now+dur*0.5); g.gain.exponentialRampToValueAtTime(vol*0.25,now+dur*0.9); g.gain.exponentialRampToValueAtTime(0.0001,now+dur+0.08);
+      o.connect(f); f.connect(lp); lp.connect(g); g.connect(master);
+      o.start(now); vib.start(now); o.stop(now+dur+0.12); vib.stop(now+dur+0.12);
+    }
+    function trill(){
+      if(!ok()) return; var now=ac.currentTime; stats.trill++;
+      var pr=0.95+Math.random()*0.15, L=0.42;
+      var o=ac.createOscillator(); o.type='triangle';
+      o.frequency.setValueAtTime(320*pr,now); o.frequency.linearRampToValueAtTime(560*pr,now+0.26); o.frequency.linearRampToValueAtTime(470*pr,now+L);
+      var lp=ac.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=1800;
+      var am=ac.createOscillator(), ag=ac.createGain(), g=ac.createGain();
+      am.frequency.value=26; ag.gain.value=0.3; g.gain.value=0.45; am.connect(ag); ag.connect(g.gain);
+      var e=ac.createGain(); e.gain.setValueAtTime(0.0001,now); e.gain.exponentialRampToValueAtTime(0.6,now+0.05); e.gain.setValueAtTime(0.55,now+0.25); e.gain.exponentialRampToValueAtTime(0.0001,now+L);
+      o.connect(lp); lp.connect(g); g.connect(e); e.connect(master); o.start(now); am.start(now); o.stop(now+L+0.05); am.stop(now+L+0.05);
+    }
+    function yawn(){
+      if(!ok()) return; var now=ac.currentTime; stats.yawn++;
+      var src=ac.createBufferSource(); src.buffer=noiseBuf;
+      var f=ac.createBiquadFilter(); f.type='bandpass'; f.Q.value=1.2;
+      f.frequency.setValueAtTime(500,now); f.frequency.linearRampToValueAtTime(1400,now+1); f.frequency.linearRampToValueAtTime(400,now+2);
+      var g=ac.createGain(); g.gain.setValueAtTime(0.0001,now); g.gain.linearRampToValueAtTime(0.35,now+0.9); g.gain.linearRampToValueAtTime(0.0001,now+2.1);
+      src.connect(f); f.connect(g); g.connect(master); src.start(now); src.stop(now+2.2);
+      var o=ac.createOscillator(); o.type='sawtooth'; o.frequency.setValueAtTime(380,now+0.35); o.frequency.linearRampToValueAtTime(460,now+0.9); o.frequency.exponentialRampToValueAtTime(170,now+1.95);
+      var vf=ac.createBiquadFilter(); vf.type='lowpass'; vf.frequency.value=900; vf.Q.value=1;
+      var g2=ac.createGain(); g2.gain.setValueAtTime(0.0001,now+0.35); g2.gain.linearRampToValueAtTime(0.2,now+0.9); g2.gain.linearRampToValueAtTime(0.0001,now+2.0);
+      o.connect(vf); vf.connect(g2); g2.connect(master); o.start(now+0.35); o.stop(now+2.05);
+    }
+    function purrOn(level){
+      if(!ac) return; purrOff(true); level=level||0.5; stats.purr++;
+      var src=ac.createBufferSource(); src.buffer=noiseBuf; src.loop=true;
+      var f=ac.createBiquadFilter(); f.type='lowpass'; f.frequency.value=260; f.Q.value=2;
+      var g=ac.createGain(); g.gain.value=0.5*level;
+      var lfo=ac.createOscillator(), lg=ac.createGain(); lfo.type='sine'; lfo.frequency.value=24; lg.gain.value=0.5*level;
+      lfo.connect(lg); lg.connect(g.gain);
+      var env=ac.createGain(); env.gain.setValueAtTime(0.0001,ac.currentTime); env.gain.linearRampToValueAtTime(1,ac.currentTime+0.6);
+      src.connect(f); f.connect(g); g.connect(env); env.connect(master); src.start(); lfo.start();
+      purr={src:src,lfo:lfo,env:env};
+    }
+    function purrOff(fast){
+      if(!purr) return; var p=purr; purr=null; var t=ac.currentTime, d=fast?0.05:0.6;
+      p.env.gain.cancelScheduledValues(t); p.env.gain.setValueAtTime(p.env.gain.value,t); p.env.gain.linearRampToValueAtTime(0.0001,t+d);
+      try{ p.src.stop(t+d+0.05); p.lfo.stop(t+d+0.05);}catch(e){}
+    }
+    function setMuted(m){ muted=m; if(master) master.gain.value=m?0:0.8; if(m) purrOff(true); }
+    function onState(s, prev){
+      if(!ac) return;
+      if(prev==='purr' && s!=='purr') purrOff();
+      if(prev==='sleep' && s!=='sleep' && s!=='purr') purrOff();
+      if(!ok()) return;
+      if(s==='pounce') meow(1.1,0.55,0.5);
+      else if(s==='purr') purrOn(0.6);
+      else if(s==='stretch') yawn();
+      else if(s==='zoom') { meow(1.5,0.35,0.4); setTimeout(function(){ if(P.state==='zoom') meow(1.6,0.3,0.35); },1400); }
+      else if(s==='sleep') purrOn(0.18);
+      else if(s==='talk') trill();
+      else if(s==='think') trill();
+    }
+    return {init:init, meow:meow, trill:trill, yawn:yawn, purrOn:purrOn, purrOff:purrOff, setMuted:setMuted, onState:onState,
+            stats:stats, isMuted:function(){return muted;}, ready:function(){return !!ac && ac.state==='running';}};
+  })();
+  window.pixelSound = Snd;
+  var muteBtn=document.getElementById('mute');
+  muteBtn.addEventListener('pointerdown', function(e){ e.stopPropagation(); });
+  muteBtn.addEventListener('click', function(){ Snd.init(); Snd.setMuted(!Snd.isMuted()); muteBtn.textContent = Snd.isMuted()?'🔇':'🔊'; if(!Snd.isMuted() && P.state==='sleep') Snd.onState('sleep',''); });
+  ['pointerdown','keydown','touchstart'].forEach(function(ev){ window.addEventListener(ev, function(){ Snd.init(); }, {capture:true, passive:true}); });
+
+  var LINES = {
+    traine: ['mrrp... encore cinq minutes...', '*bâille*', 'trop tôt pour bouger...'],
+    curieux: ['tiens, c\'est quoi ça ?', 'je te regarde...', 'miaou ?'],
+    fou: ['ZOOM ! ZOOM !', 'on joue ? on joue ?', 'je suis un tigre !'],
+    dort: ['zzz...', 'chuuut, je dors...']
+  };
+  var saySticky = false;
+  function say(txt, ms, sticky){
+    if(/miaou/i.test(txt)) Snd.meow(1,0.65,0.45); else if(/mrrp|hmm/i.test(txt)) Snd.trill();
+    P.msg = txt; showBubble(txt);
+    clearTimeout(say._t); saySticky = !!sticky;
+    if(!sticky) say._t = setTimeout(function(){ bubble.classList.remove('on'); }, ms || 2600);
+  }
+  function showBubble(txt){
+    bubble.textContent = txt;
+    bubble.classList.toggle('long', txt.length > 48);
+    bubble.classList.add('on');
+    bubble.scrollTop = bubble.scrollHeight;
+  }
+  function setBubble(txt){ P.msg = txt; showBubble(txt); }
+  function clearBubble(){ clearTimeout(say._t); saySticky=false; bubble.classList.remove('on'); bubble.textContent=''; }
+  function pick(a){ return a[Math.floor(Math.random()*a.length)]; }
+  function setState(s){ var prev=P.state; P.state = s; P.t = 0; Snd.onState(s, prev); }
+
+  // état de départ selon l'humeur
+  if (P.mood === 'dort' || P.mood === 'traine') { P.state = 'sleep'; P.open = 0; P.openGoal = 0; }
+
+  // ---------- accessoires & réactions ----------
+  var props = [];
+  function activeProps(){ return props.map(function(p){ return p.name; }); }
+  function addProp(name, x, y, vx){
+    props = props.filter(function(p){ return p.name !== name; });
+    props.push({name:name, x:x, y:y, vx:vx||0, t:0});
+  }
+  function dropBall(x){ addProp('ball', Math.max(50,Math.min(W-50,x)), 535, (Math.random()<0.5?-1:1)*(reduceMotion?60:120)); }
+  function removeProp(name){ props = props.filter(function(p){ return p.name !== name; }); }
+
+  function norm(s){
+    return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  }
+  var REACTIONS = {
+    greeting: {re:/salut|bonjour|coucou|hello/i, msg:'mrrp ! bonjour !'},
+    food:     {re:/croquette|manger|faim|poisson|lait|gamelle/i, msg:'*miam* nom nom...'},
+    play:     {re:/jouer|balle|jeu|souris|laser/i, msg:'ZOOM ! la balle !'},
+    affection:{re:/calin|caresse|aime|bravo|gentil|mignon/i, msg:'prrrrrr...'},
+    sleep:    {re:/dors|dodo|nuit|sieste|fatigu/i, msg:'*bâille* zzz...'},
+    fear:     {re:/chien|aspirateur|bain|eau|veterinaire|peur/i, msg:'CHHHH !'},
+    sad:      {re:/triste|seul|pleure/i, msg:'*rron* je viens...'}
+  };
+  var busy = false, queue = [], busyTimer = null;
+  function finishReaction(){
+    if(props.length){ props = props.filter(function(p){ return p.name !== 'ball' && p.name !== 'bowl'; }); }
+    if (queue.length){ var n = queue.shift(); setTimeout(function(){ startReaction(n); }, 60); return; }
+    busy = false; clearTimeout(busyTimer);
+    if (!generation.active && P.state !== 'sleep') setState('idle');
+    P.openGoal = 1;
+  }
+  function startReaction(name){
+    var r = REACTIONS[name]; if(!r) return;
+    if (busy){ if(queue.indexOf(name)<0 && queue.length<2) queue.push(name); return; }
+    busy = true; clearTimeout(busyTimer);
+    if (P.state === 'sleep' && name !== 'sleep') { P.openGoal = 1; }
+    say(r.msg, 2600);
+    if (name === 'greeting'){
+      setState('idle'); P.openGoal=1; Snd.meow(1.15,0.6,0.5); P.affection+=0.5;
+      busyTimer = setTimeout(finishReaction, 1500);
+    } else if (name === 'food'){
+      addProp('bowl', 380, 520, 0);
+      setState('idle');
+      P.chase = 'bowl'; P.eatT = 0;
+      busyTimer = setTimeout(function(){ P.chase=null; setState('purr'); Snd.purrOn(0.5); P.affection+=2;
+        busyTimer = setTimeout(finishReaction, 1300); }, reduceMotion?2200:3600);
+    } else if (name === 'play'){
+      dropBall(150); setState('pounce');
+      P.chase = 'ball';
+      busyTimer = setTimeout(function(){
+        P.chase=null; setState('zoom');
+        busyTimer = setTimeout(finishReaction, reduceMotion?900:1700);
+      }, reduceMotion?900:1500);
+    } else if (name === 'affection'){
+      P.affection += 3; P.petting = 1.5; setState('purr'); Snd.purrOn(0.6);
+      busyTimer = setTimeout(finishReaction, 2600);
+    } else if (name === 'sleep'){
+      setState('stretch'); P.openGoal=0;
+      busyTimer = setTimeout(function(){ setState('sleep'); P.openGoal=0; busyTimer = setTimeout(finishReaction, 2200); }, reduceMotion?700:1800);
+    } else if (name === 'fear'){
+      setState('hiss'); P.duck = 1; Snd.meow(1.7,0.5,0.4);
+      busyTimer = setTimeout(function(){ P.duck=0; setState('pounce');
+        busyTimer = setTimeout(finishReaction, reduceMotion?500:1100); }, reduceMotion?900:1800);
+    } else if (name === 'sad'){
+      P.bxTarget = -55; setState('idle'); Snd.purrOn(0.3); P.affection+=1;
+      busyTimer = setTimeout(function(){ Snd.purrOff(); P.bxTarget=0; finishReaction(); }, 2800);
+    }
+  }
+  function reactTo(text){
+    var n = norm(text), found = null;
+    for (var k in REACTIONS){ if (REACTIONS[k].re.test(n)){ found = k; break; } }
+    if (found) startReaction(found);
+    return found;
+  }
+
+  // ---------- entrées ----------
+  function toCanvas(e){
+    var r = cv.getBoundingClientRect();
+    return { x:(e.clientX-r.left)*W/r.width, y:(e.clientY-r.top)*H/r.height };
+  }
+  var lastPos = null;
+  function onMove(e){
+    var p = toCanvas(e);
+    P.pointer.x = p.x; P.pointer.y = p.y; P.pointer.in = true; P.pointer.last = P.time;
+    var dx = (p.x-240)/95, dy = (p.y-255)/80;
+    var onHead = dx*dx+dy*dy < 1;
+    if (onHead && lastPos){
+      var d = Math.hypot(p.x-lastPos.x, p.y-lastPos.y);
+      P.petting = Math.min(2, P.petting + d*0.012);
+      if (P.state === 'sleep') wake();
+    }
+    lastPos = p;
+  }
+  cv.addEventListener('pointermove', onMove);
+  cv.addEventListener('pointerdown', function(e){
+    Snd.init(); onMove(e);
+    var p = toCanvas(e);
+    if (p.y > 470 && !busy){
+      dropBall(p.x); reactTo('balle'); return;
+    }
+    if (P.state === 'sleep') { wake(); return; }
+    setState('pounce'); say(pick(['hop !', 'miaou !', 'eh !']));
+  });
+  cv.addEventListener('pointerleave', function(){ P.pointer.in = false; lastPos = null; });
+  function wake(){
+    setState('idle'); P.openGoal = 1; P.nextAction = 5;
+    say(P.mood==='traine' ? 'hmm... déjà ?' : 'mrrp ?');
+  }
+
+  // ---------- logique ----------
+  function chooseAction(){
+    if (busy || generation.active) return;
+    var r = Math.random(), m = P.mood;
+    if (m === 'dort' || (m === 'traine' && r < 0.45)) { setState('sleep'); P.openGoal = 0; say(pick(LINES[m==='dort'?'dort':'traine'])); return; }
+    if (r < 0.3) { setState('stretch'); say('*s\'étire*'); return; }
+    if (m === 'fou' && r < 0.7) { setState('zoom'); say(pick(LINES.fou)); return; }
+    say(pick(LINES[m]));
+  }
+
+  function update(dt){
+    P.time += dt; P.t += dt;
+    var tgt;
+    if (generation.active && P.state === 'think'){
+      var el = document.getElementById('msg'), r = el.getBoundingClientRect();
+      var cx = r.left + r.width/2, cy = r.top;
+      tgt = { x:Math.max(-1,Math.min(1,(cx/window.innerWidth-0.5)*2)), y:0.85 };
+    } else if (P.pointer.in && P.time - P.pointer.last < 6){
+      tgt = { x:(P.pointer.x-240)/200, y:(P.pointer.y-260)/200 };
+    } else {
+      tgt = { x:Math.sin(P.time*0.4)*0.5, y:Math.sin(P.time*0.27)*0.2 };
+      if (P.state==='idle' && P.weather!=='clear' && Math.sin(P.time*0.19)>0.55) tgt = { x:-0.75, y:-0.55 };
+    }
+    tgt.x = Math.max(-1,Math.min(1,tgt.x)); tgt.y = Math.max(-1,Math.min(1,tgt.y));
+    P.target = tgt;
+    var k = 1 - Math.exp(-dt*8);
+    P.look.x += (tgt.x-P.look.x)*k; P.look.y += (tgt.y-P.look.y)*k;
+    P.petting = Math.max(0, P.petting - dt*0.5);
+    P.earTwitch = Math.max(0, P.earTwitch - dt);
+
+    if (P.chase && props.length){
+      var pr = props[0];
+      var sp = reduceMotion?70:190;
+      if (pr.name === 'ball') pr.x += pr.vx*dt;
+      var wanted = pr.x - 240;
+      P.bxTarget = Math.max(-165,Math.min(165,wanted*0.55));
+      if (pr.name === 'ball' && (pr.x < 42 || pr.x > W-42)) pr.vx *= -1;
+    } else if (!P.chase){
+      P.bxTarget = P.bxTarget || 0;
+      if (P.bxTarget !== 0) P.bxTarget *= Math.max(0,1-dt*1.5);
+    }
+    P.bx = P.bxTarget || 0;
+
+    if (P.state === 'purr'){
+      P.affection += dt;
+      if (P.petting < 0.15 && !busy) { setState('idle'); P.openGoal = 1; say('encore...'); }
+    } else if (!busy && !generation.active && P.state !== 'sleep' && P.petting > 0.9 && P.state !== 'stretch'){
+      setState('purr'); say('prrrrrr...', 3500);
+    }
+
+    var goal = P.openGoal;
+    if (P.state === 'purr') goal = 0.18;
+    if (P.state === 'sleep') goal = 0;
+    P.open += (goal-P.open)*(1-Math.exp(-dt*10));
+    if (P.state === 'idle' || P.state === 'zoom' || P.state === 'talk'){
+      P.blinkT -= dt;
+      if (P.blinkT < 0){ P.blinkT = 2 + Math.random()*4; P.blinkNow = 0.16; }
+      if (P.blinkNow > 0){ P.blinkNow -= dt; P.open = Math.min(P.open, 0.05); }
+    }
+
+    if (P.state === 'stretch' && P.t > (reduceMotion?0.7:2.6) && !busy) setState('idle');
+    if (P.state === 'pounce' && P.t > (reduceMotion?0.35:0.7) && !busy) setState('idle');
+    if (P.state === 'zoom' && P.t > (reduceMotion?1.5:3.5) && !busy) setState('idle');
+    if (P.state === 'hiss' && P.t > 1.4 && !busy) setState('idle');
+    if (P.state === 'think' || P.state === 'talk'){
+      P.talkT += dt;
+      if (P.state === 'think' && Math.random() < dt*2.5) P.earTwitch = 0.25;
+    } else P.talkT = 0;
+    if (P.state === 'idle' && !busy && !generation.active){
+      P.nextAction -= dt;
+      if (P.nextAction <= 0){ P.nextAction = 8 + Math.random()*8; chooseAction(); }
+    }
+    if (P.state === 'sleep' && P.t > 40 && !busy) { setState('idle'); P.openGoal = 1; P.nextAction = 4; say('...je suis réveillé !'); }
+
+    var tailSpeed = P.state==='zoom' ? 9 : P.state==='purr' ? 1.5 : ((P.state==='idle' && busy) || P.earTwitch>0)?6:2;
+    P.tail = Math.sin(P.time*tailSpeed);
+  }
+
+  // ---------- dessin ----------
+  var BLACK = '#17171d', RIM = '#3b3b4d';
+  function ell(x,y,rx,ry,fill,stroke,lw){
+    ctx.beginPath(); ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);
+    if (fill){ ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke){ ctx.strokeStyle = stroke; ctx.lineWidth = lw||2; ctx.stroke(); }
+  }
+  function drawProps(){
+    props.forEach(function(p){
+      if (p.name === 'bowl'){
+        ell(p.x,p.y,36,10,'#7d4a38',null);
+        ell(p.x,p.y-3,31,9,'#ffd9a3',null);
+        ell(p.x,p.y-4,24,5,'#e8b25e',null);
+      } else if (p.name === 'ball'){
+        ell(p.x,p.y,18,18,'#ff6f91','#7a2a3e',2);
+        ctx.strokeStyle='rgba(255,255,255,0.7)'; ctx.lineWidth=2;
+        ctx.beginPath(); ctx.arc(p.x,p.y,13,0.3,2.2); ctx.stroke();
+      }
+    });
+  }
+  function drawBackground(){
+    var g = ctx.createLinearGradient(0,0,0,H);
+    g.addColorStop(0,'#2a2140'); g.addColorStop(1,'#3d2c3a');
+    ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+    var rg = ctx.createRadialGradient(240,300,30,240,300,330);
+    var warm = P.mood==='fou' ? 'rgba(255,170,200,0.40)' : (P.mood==='dort'||P.mood==='traine') ? 'rgba(255,190,110,0.28)' : 'rgba(255,205,120,0.40)';
+    rg.addColorStop(0,warm); rg.addColorStop(1,'rgba(255,200,120,0)');
+    ctx.fillStyle = rg; ctx.fillRect(0,0,W,H);
+    var wx=40, wy=50, ww=130, wh=180, W_=P.weather, night=!P.isDay, tt=P.time;
+    ctx.save(); ctx.beginPath(); ctx.rect(wx,wy,ww,wh); ctx.clip();
+    var sk=ctx.createLinearGradient(0,wy,0,wy+wh), dark=(W_==='rain'||W_==='storm');
+    if (night) { sk.addColorStop(0,dark?'#161a2b':'#101a3a'); sk.addColorStop(1,dark?'#2a3045':'#233258'); }
+    else if (dark) { sk.addColorStop(0,'#5c6678'); sk.addColorStop(1,'#8d97a8'); }
+    else if (W_==='clear') { sk.addColorStop(0,'#5e9bd6'); sk.addColorStop(1,'#bfe0f5'); }
+    else { sk.addColorStop(0,'#8ea4bd'); sk.addColorStop(1,'#c5d0dc'); }
+    ctx.fillStyle=sk; ctx.globalAlpha=0.55; ctx.fillRect(wx,wy,ww,wh); ctx.globalAlpha=1;
+    if (W_==='clear' || (W_==='cloud' && night)){
+      if (night){ ell(130,100,11,11,'#f3efd6',null); ell(135,97,10,10,'#1c2748',null);
+        ctx.fillStyle='rgba(255,255,255,0.8)'; [[62,80],[90,66],[150,120],[70,170],[120,60]].forEach(function(q,i){ ctx.globalAlpha=0.5+0.5*Math.sin(tt*2+i); ctx.fillRect(q[0],q[1],2,2); }); ctx.globalAlpha=1; }
+      else { var sg=ctx.createRadialGradient(130,100,4,130,100,45); sg.addColorStop(0,'rgba(255,240,170,0.95)'); sg.addColorStop(1,'rgba(255,230,150,0)'); ctx.fillStyle=sg; ctx.fillRect(wx,wy,ww,wh); ell(130,100,13,13,'#fff2a8',null); }
+    }
+    if (W_==='cloud'||W_==='rain'||W_==='storm'||W_==='snow'||W_==='fog'){
+      var cc = night?'rgba(120,130,160,0.55)':'rgba(255,255,255,0.65)'; if (dark) cc = night?'rgba(70,78,100,0.8)':'rgba(90,98,112,0.85)';
+      for (var ci=0; ci<3; ci++){ var cx=((tt*(4+ci*2)+ci*70)%220)-30, cy=72+ci*28; ell(cx,cy,30,10,cc,null); ell(cx+16,cy-7,20,10,cc,null); ell(cx-14,cy-4,16,8,cc,null); }
+    }
+    if (W_==='fog'){ ctx.fillStyle='rgba(220,225,230,0.35)'; ctx.fillRect(wx,wy,ww,wh); }
+    if (W_==='rain'||W_==='storm'){
+      ctx.strokeStyle='rgba(190,210,255,0.4)'; ctx.lineWidth=1.5;
+      for (var i=0;i<(W_==='storm'?16:10);i++){ var x=wx+8+(i*13.7)%118, y0=wy+((tt*(W_==='storm'?110:70)+i*53)%(wh+10))-5; ctx.beginPath(); ctx.moveTo(x,y0); ctx.lineTo(x-2,y0+10); ctx.stroke(); }
+      if (W_==='storm' && (tt%7)<0.12){ ctx.fillStyle='rgba(255,255,255,0.55)'; ctx.fillRect(wx,wy,ww,wh); }
+    }
+    if (W_==='snow'){
+      ctx.fillStyle='rgba(255,255,255,0.9)';
+      for (var k2=0;k2<22;k2++){ var sx2=wx+((k2*29)%ww)+Math.sin(tt*1.2+k2)*6, sy2=wy+((tt*22+k2*41)%wh); ctx.beginPath(); ctx.arc(sx2,sy2,1.6,0,Math.PI*2); ctx.fill(); }
+    }
+    ctx.restore();
+    ctx.fillStyle='rgba(120,150,200,0.08)'; ctx.fillRect(wx,wy,ww,wh);
+    ctx.strokeStyle='rgba(180,200,240,0.3)'; ctx.lineWidth=4; ctx.strokeRect(wx,wy,ww,wh);
+    ctx.beginPath(); ctx.moveTo(105,50); ctx.lineTo(105,230); ctx.moveTo(40,140); ctx.lineTo(170,140); ctx.stroke();
+    if (W_==='rain'||W_==='storm'){ ctx.fillStyle='rgba(200,220,255,0.35)'; [[60,90,3],[140,70,2.5],[85,190,3],[150,200,2],[55,160,2]].forEach(function(d,i){ var dy=(tt*3+i*17)%24; ell(d[0],d[1]+dy,d[2]*0.7,d[2]*1.2,'rgba(200,220,255,0.3)',null); }); }
+    ell(240,515,190,48,'#a5503f',null);
+    ell(240,508,190,44,'#c4664f',null);
+    ell(240,500,150,26,'rgba(255,255,255,0.07)',null);
+    drawProps();
+  }
+  function drawTail(){
+    ctx.save();
+    var s = P.tail, wide = P.state==='hiss' ? 1.5 : 1;
+    ctx.strokeStyle = BLACK; ctx.lineWidth = 26*wide; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(318,470);
+    ctx.bezierCurveTo(400,480+s*10, 430,400+s*30, 395+s*25, 320+s*10);
+    ctx.stroke();
+    ctx.strokeStyle = RIM; ctx.lineWidth = 2; ctx.globalAlpha = 0.6;
+    ctx.beginPath(); ctx.moveTo(324,458);
+    ctx.bezierCurveTo(404,466+s*10, 440,392+s*30, 404+s*25, 322+s*10);
+    ctx.stroke();
+    ctx.restore();
+  }
+  function drawEye(cx,cy){
+    var o = P.open, rx = 20, ry = 21*o;
+    if (o < 0.12){
+      ctx.strokeStyle = '#c9c9d6'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+      ctx.beginPath();
+      if (P.state==='purr') ctx.arc(cx,cy+3,13,Math.PI*1.1,Math.PI*1.9);
+      else ctx.arc(cx,cy-4,13,Math.PI*0.15,Math.PI*0.85);
+      ctx.stroke(); return;
+    }
+    ctx.save();
+    ctx.beginPath(); ctx.ellipse(cx,cy,rx,ry,0,0,Math.PI*2); ctx.clip();
+    var g = ctx.createRadialGradient(cx,cy-4,2,cx,cy,rx);
+    g.addColorStop(0,'#ffe36a'); g.addColorStop(1,'#e0a21a');
+    ctx.fillStyle = g; ctx.fillRect(cx-rx,cy-ry,rx*2,ry*2);
+    var dil = (P.state==='zoom'||P.state==='pounce'||P.state==='hiss') ? 9 : P.mood==='curieux' ? 6 : 4.5;
+    var px = cx + P.look.x*9, py = cy + P.look.y*8;
+    ctx.fillStyle = '#0a0a10';
+    ctx.beginPath(); ctx.ellipse(px,py,dil,Math.min(18,ry),0,0,Math.PI*2); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = '#05050a'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(cx,cy,rx,ry,0,0,Math.PI*2); ctx.stroke();
+    if (o > 0.5){ ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.beginPath(); ctx.arc(cx+P.look.x*9-5,cy+P.look.y*8-7*o,3.2,0,Math.PI*2); ctx.fill(); }
+  }
+  function drawHead(){
+    function ear(sx, flat, tw){
+      ctx.save(); ctx.translate(240,255); ctx.scale(sx,1);
+      ctx.rotate(flat ? -0.85*sx : tw*sx);
+      ctx.fillStyle = BLACK; ctx.strokeStyle = RIM; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(-72,-30); ctx.lineTo(-84,-122); ctx.lineTo(-18,-66); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#7a3f56';
+      ctx.beginPath(); ctx.moveTo(-68,-45); ctx.lineTo(-77,-102); ctx.lineTo(-36,-68); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    var twitch = (P.earTwitch>0 || P.state==='think') ? Math.sin(P.time*15)*0.18 : (P.state==='idle' && Math.sin(P.time*0.9)>0.97 ? 0.06 : 0);
+    var flat = P.state==='hiss';
+    ear(1,flat,twitch); ear(-1,flat,twitch);
+    ell(240,258,90,76,BLACK,RIM,2);
+    var hg = ctx.createRadialGradient(215,225,5,240,258,95);
+    hg.addColorStop(0,'rgba(120,120,160,0.20)'); hg.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle = hg; ctx.beginPath(); ctx.ellipse(240,258,90,76,0,0,Math.PI*2); ctx.fill();
+    drawEye(204,255); drawEye(276,255);
+    ctx.fillStyle = '#d97a96';
+    ctx.beginPath(); ctx.moveTo(231,287); ctx.lineTo(249,287); ctx.lineTo(240,297); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#9a9aab'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    var talk = P.state==='talk' ? Math.abs(Math.sin(P.time*12)) : 0;
+    ctx.beginPath(); ctx.moveTo(240,297); ctx.lineTo(240,303);
+    ctx.moveTo(240,303); ctx.quadraticCurveTo(230,314+talk*9,220,304);
+    ctx.moveTo(240,303); ctx.quadraticCurveTo(250,314+talk*9,260,304); ctx.stroke();
+    if (talk>0.6){ ctx.fillStyle='#7a2a3e'; ctx.beginPath(); ctx.ellipse(240,311+talk*6,9,7+talk*4,0,0,Math.PI*2); ctx.fill(); }
+    if (P.state==='pounce' || (P.state==='zoom' && Math.sin(P.time*6)>0.5) || P.state==='hiss'){
+      ctx.fillStyle = '#7a2a3e'; ctx.beginPath(); ctx.ellipse(240,314,8,7,0,0,Math.PI*2); ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(220,220,235,0.7)'; ctx.lineWidth = 1.6;
+    var wob = P.state==='purr' ? Math.sin(P.time*30)*1.2 : 0;
+    [[-1],[1]].forEach(function(a){
+      var s = a[0];
+      for (var i=-1;i<=1;i++){
+        ctx.beginPath(); ctx.moveTo(240+s*38,294+i*5);
+        ctx.quadraticCurveTo(240+s*80,288+i*14+wob,240+s*120,285+i*22+wob); ctx.stroke();
+      }
+    });
+  }
+  function drawBody(){
+    ell(240,410,98,112,BLACK,RIM,2);
+    var bg = ctx.createRadialGradient(205,370,10,240,410,120);
+    bg.addColorStop(0,'rgba(120,120,160,0.16)'); bg.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle = bg; ctx.beginPath(); ctx.ellipse(240,410,98,112,0,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = 'rgba(70,70,90,0.35)';
+    ctx.beginPath(); ctx.ellipse(240,380,34,52,0,0,Math.PI*2); ctx.fill();
+    var duck = P.duck ? 18 : 0;
+    ell(200,492+duck,30,20,BLACK,RIM,2); ell(280,492+duck,30,20,BLACK,RIM,2);
+    ctx.strokeStyle = '#2c2c3a'; ctx.lineWidth = 2;
+    [190,200,210,270,280,290].forEach(function(x){ ctx.beginPath(); ctx.moveTo(x,498+duck); ctx.lineTo(x,508+duck); ctx.stroke(); });
+  }
+  function drawFx(){
+    ctx.textAlign = 'center';
+    if (P.state === 'sleep' || (P.state==='stretch' && busy)){
+      ctx.fillStyle = 'rgba(220,225,255,0.8)';
+      for (var i=0;i<3;i++){
+        var ph = (P.time*0.5 + i/3) % 1;
+        ctx.font = (16+ph*16)+'px sans-serif'; ctx.globalAlpha = 1-ph;
+        ctx.fillText('z', 330+ph*40+i*6, 190-ph*80);
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (P.state === 'purr' || (generation.active && busy)){
+      var n = reduceMotion ? 1 : 3;
+      ctx.font = '22px sans-serif';
+      for (var j=0;j<n;j++){
+        var q = (P.time*0.8 + j/3) % 1;
+        ctx.globalAlpha = 1-q; ctx.fillStyle = '#ff7a9c';
+        ctx.fillText('♥', 160+j*80+Math.sin(P.time*3+j)*8, 150-q*70);
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (P.state === 'hiss'){
+      ctx.font='bold 22px sans-serif'; ctx.fillStyle='#ffd0d0'; ctx.globalAlpha=0.8;
+      ctx.fillText('CHHH !', 240, 140); ctx.globalAlpha=1;
+    }
+  }
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+    drawBackground();
+    ctx.save();
+    var t = P.t, bx = P.bx||0, by = 0, sx = 1, sy = 1, hx = P.look.x*7, hy = P.look.y*4, hr = P.look.x*0.05;
+    var breath = Math.sin(P.time*(P.state==='sleep'?1.2:1.8))*0.012;
+    sy += breath;
+    if (P.state==='sleep'){ hy += 38; hr = 0.12; hx = 0; sy -= 0.02; }
+    if (P.state==='purr'){ bx += Math.sin(P.time*55)*(reduceMotion?0:1.2); hy += 6; hr = Math.sin(P.time*1.5)*0.06; }
+    if (P.state==='stretch'){
+      var k = Math.sin(Math.min(1,t/(reduceMotion?0.7:2.6))*Math.PI);
+      sx = 1 + 0.14*k; sy = 1 - 0.16*k; hy += 48*k; hx = 0; hr = 0;
+    }
+    if (P.state==='pounce'){
+      var u = Math.min(1,t/0.7);
+      by = -Math.sin(u*Math.PI)*90; sy = 1 + 0.08*Math.sin(u*Math.PI); sx = 1 - 0.05*Math.sin(u*Math.PI);
+    }
+    if (P.state==='zoom'){
+      bx += Math.sin(P.time*7)*(reduceMotion?10:60); by = -Math.abs(Math.sin(P.time*7))*(reduceMotion?8:40); hr = Math.cos(P.time*7)*0.12;
+    }
+    if (P.state==='hiss'){ by += 10; sy = 0.94; }
+    if (P.state==='think' || P.state==='talk'){
+      hy += Math.sin(P.time*3)*(P.state==='talk'?6:3);
+      hr = Math.sin(P.time*2)*0.04;
+    }
+    ctx.translate(240+bx, 500+by); ctx.scale(sx,sy); ctx.translate(-240,-500);
+    drawTail(); drawBody();
+    ctx.save(); ctx.translate(240+hx,330+hy); ctx.rotate(hr); ctx.translate(-240,-330);
+    drawHead(); ctx.restore(); ctx.restore();
+    drawFx();
+    hud.textContent = 'Pixel · humeur : ' + ({traine:'traîne-savon',curieux:'curieux',fou:'fou-fou',dort:'endormi'}[P.mood]) + ' · dehors : ' + WLABEL[P.weather] + (P.temp!==null?' '+P.temp+'°':'') + ' · câlins : ' + Math.floor(P.affection) + ' s';
+  }
+
+  var prev = performance.now();
+  function loop(now){
+    var dt = Math.min(0.05,(now-prev)/1000); prev = now;
+    update(dt); draw();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+  setTimeout(function(){ if (P.state!=='sleep') say(pick(LINES[P.mood])); else say('zzz...'); }, 600);
+
+  // ---------- API publique (réactions) ----------
+  window.__pixel = window.__pixel || {};
+  window.__pixel.state = function(){ return P.state; };
+  window.__pixel.props = activeProps;
+  window.__pixel.bubbleText = function(){ return bubble.textContent; };
+  window.__pixel.react = function(name){ startReaction(name); };
+  window.__pixel.norm = norm;
+  window.__pixel.reactToText = function(text){ return reactTo(text); };
+  window.__pixel.setBubbleText = function(t){ setBubble(t); };
+  window.__pixel.setBubble = function(t){ setBubble(t); };
+  window.__pixel.enterState = function(s){ setState(s); };
+  window.__pixel.hideBubbleLater = function(){ clearTimeout(say._t); saySticky=false; say._t=setTimeout(function(){ bubble.classList.remove('on'); }, 3200); };
+})();
+</script>
+<script src="pixel_weights.js"></script>
+<script src="pixel_gpt.js"></script>
+<script>
+(function(){
+  var form=document.getElementById('form'), msg=document.getElementById('msg'), send=document.getElementById('send');
+  var history=document.getElementById('history'), toggle=document.getElementById('histToggle'), clearBtn=document.getElementById('clearHist');
+  var generation=window.__gen;
+  var HIST=[];
+  try { var raw=sessionStorage.getItem('pixel_history'); if(raw){ var a=JSON.parse(raw); if(Array.isArray(a)) HIST=a.slice(-20); } } catch(e){}
+  function save(){
+    try { sessionStorage.setItem('pixel_history', JSON.stringify(HIST.slice(-20))); } catch(e){}
+  }
+  function render(){
+    history.textContent='';
+    HIST.slice(-20).forEach(function(ex){
+      var p=document.createElement('p');
+      var b=document.createElement('b'); b.textContent='Toi : ';
+      var v=document.createElement('span'); v.textContent=ex.q;
+      var c=document.createElement('br');
+      var b2=document.createElement('b'); b2.textContent='Pixel : ';
+      var r=document.createElement('span'); r.textContent=ex.a;
+      p.appendChild(b); p.appendChild(v); p.appendChild(c); p.appendChild(b2); p.appendChild(r);
+      history.appendChild(p);
+    });
+    history.scrollTop=history.scrollHeight;
+  }
+  render();
+  toggle.addEventListener('click', function(){
+    var on=history.classList.toggle('on'); toggle.setAttribute('aria-expanded', on?'true':'false');
+  });
+  clearBtn.addEventListener('click', function(){ HIST=[]; save(); render(); });
+
+  ['pointerdown','pointermove','keydown'].forEach(function(ev){ form.addEventListener(ev,function(e){ e.stopPropagation(); }); });
+  function setBusy(on){
+    generation.active=on; send.disabled=on; msg.disabled=on;
+    if(!on){ msg.focus(); }
+  }
+  function finish(q, a){
+    setBusy(false);
+    HIST.push({q:q, a:a}); if(HIST.length>20) HIST=HIST.slice(-20);
+    save(); render();
+  }
+  function sendMessage(text){
+    var q = String(text||'').trim().slice(0,120);
+    if(!q || generation.active) return false;
+    msg.value=''; setBusy(true);
+    window.__pixel.reactToText(q);
+    window.__pixel.setBubble('…');
+    window.__pixel.setState('think');
+    var got = '';
+    try {
+      PixelGPT.sayAsync(q, {temperature:0.7}, function(t){
+        got = t || '';
+        if(got){ window.__pixel.setBubble(got); window.__pixel.setState('talk'); }
+        else window.__pixel.setBubble('…');
+      }, function(t){
+        got = String(t||got||'').trim();
+        if(!got) got='mrrp… j\'ai perdu mon fil.';
+        window.__pixel.setBubble(got);
+        window.__pixel.reactToText(got);
+        finish(q, got);
+        setTimeout(function(){ window.__pixel.finishTalk(); }, 1400);
+      });
+    } catch(e){
+      got='mrrp… j\'ai perdu mon fil.';
+      window.__pixel.setBubble(got); finish(q, got);
+      setTimeout(function(){ window.__pixel.finishTalk(); }, 1400);
+    }
+    return true;
+  }
+  function envoyer(e){
+    if(e) e.preventDefault();
+    sendMessage(msg.value);
+  }
+  form.addEventListener('submit', envoyer);
+  send.addEventListener('click', envoyer);
+  msg.addEventListener('keydown', function(e){ if(e.key==='Enter' && !e.isComposing){ envoyer(e); } });
+  document.querySelectorAll('.chip').forEach(function(btn){
+    btn.addEventListener('click', function(){ sendMessage(btn.getAttribute('data-msg')); });
+  });
+  window.__pixel.say = sendMessage;
+  window.__pixel.setState = function(s){ window.__pixel.enterState(s); };
+  window.__pixel.finishTalk = function(){
+    if(generation.active) return;
+    window.__pixel.setState('idle');
+    window.__pixel.hideBubbleLater();
+  };
+})();
+</script>
+</body>
+</html>
