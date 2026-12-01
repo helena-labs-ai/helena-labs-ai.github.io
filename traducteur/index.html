@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Traducteur Office · Helena soft</title>
-<meta name="description" content="Traduis un fichier Word, Excel ou PowerPoint en anglais, dans ton navigateur, sans rien envoyer.">
+<meta name="description" content="Traduis un fichier Word, Excel, PowerPoint ou PDF en anglais, dans ton navigateur, sans rien envoyer.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Caveat:wght@500;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="../style.css">
 <style>.zone{margin-top:24px;border:3px dashed var(--ink);background:var(--card);padding:36px 20px;display:flex;flex-direction:column;gap:6px;align-items:center;text-align:center;cursor:pointer;min-height:120px;justify-content:center}
@@ -32,13 +32,13 @@
 <p class="fil mono"><a href="../index.html">Helena Labs</a> / <a href="../soft.html">Helena soft</a> / Traducteur Office</p>
 <span class="tag mono prep">EN TEST GRATUIT</span>
 <h1>Traducteur Office</h1>
-<p class="intro" style="max-width:720px;font-size:21px">Glisse un fichier Word, Excel ou PowerPoint : tu récupères la même version en anglais, avec la mise en forme intacte.</p>
+<p class="intro" style="max-width:720px;font-size:21px">Glisse un fichier Word, Excel, PowerPoint ou PDF : tu récupères la même version en anglais, avec la mise en forme conservée.</p>
 <p class="mono" style="max-width:720px;font-size:14px">LA TRADUCTION SE FAIT DANS TON NAVIGATEUR. TON FICHIER N'EST ENVOYÉ À PERSONNE.</p>
 
 <div id="zone" class="zone" tabindex="0" role="button" aria-label="Choisir des fichiers à traduire">
   <b>Glisse tes fichiers ici</b>
-  <span>ou touche pour les choisir · .docx, .xlsx, .pptx</span>
-  <input type="file" id="fichiers" multiple accept=".docx,.xlsx,.pptx" hidden>
+  <span>ou touche pour les choisir · .docx, .xlsx, .pptx, .pdf</span>
+  <input type="file" id="fichiers" multiple accept=".docx,.xlsx,.pptx,.pdf" hidden>
 </div>
 
 <div class="reglage">
@@ -60,6 +60,7 @@
 <li><b>Premier usage :</b> le moteur de traduction se télécharge une fois (environ 110 Mo par langue), puis reste en mémoire du navigateur.</li>
 <li><b>Qualité :</b> c'est un petit modèle qui tourne chez toi, pas un service payant. Le résultat est correct pour comprendre un document, mais à relire avant tout envoi officiel.</li>
 <li><b>Mise en forme dans une phrase :</b> un mot en gras au milieu d'une phrase peut perdre son gras ; le reste du fichier est inchangé.</li>
+<li><b>PDF :</b> seuls les PDF avec du texte sélectionnable sont traduits (pas les scans). Le texte d'origine est recouvert et réécrit en anglais sur la même page, images et tracés conservés. La mise en page est approchée : la police devient Helvetica, un bloc long peut être un peu réduit, et le texte tourné ou en colonnes très serrées peut rester dans la langue d'origine.</li>
 <li><b>Anciens formats :</b> .doc, .xls et .ppt ne sont pas pris en charge : réenregistre-les en .docx, .xlsx ou .pptx.</li>
 </ul>
 </div></section></div></main>
@@ -78,6 +79,8 @@
   label();
 })();
 </script>
+<script src="pdf.min.js"></script>
+<script>pdfjsLib.GlobalWorkerOptions.workerSrc="pdf.worker.min.js";</script>
 <script src="core.js"></script>
 <script>(function () {
   var STOP = {
@@ -139,7 +142,7 @@
   function traiter(f) {
     var c = carte(f.name), ext = (f.name.split('.').pop() || '').toLowerCase();
     if (['doc', 'xls', 'ppt'].indexOf(ext) >= 0) { c.el.classList.add('err'); c.msg.textContent = 'Ancien format .' + ext + ' non pris en charge : réenregistre-le en .' + ext + 'x puis recommence.'; return; }
-    if (['docx', 'xlsx', 'pptx'].indexOf(ext) < 0) { c.el.classList.add('err'); c.msg.textContent = 'Format non pris en charge (docx, xlsx ou pptx).'; return; }
+    if (['docx', 'xlsx', 'pptx', 'pdf'].indexOf(ext) < 0) { c.el.classList.add('err'); c.msg.textContent = 'Format non pris en charge (docx, xlsx, pptx ou pdf).'; return; }
     file = file.then(async function () {
       try {
         c.msg.textContent = 'Lecture…';
@@ -147,11 +150,12 @@
         var engine = new Engine(document.getElementById('langue').value, function (l) { c.msg.textContent = 'Langue détectée : ' + NOMS[l] + '. Traduction…'; });
         var tr = new TradCore.MemTranslator(engine);
         var t0 = Date.now();
-        var out = await TradCore.translateBuffer(buf, ext, tr, function (done, total) {
+        var prog = function (done, total) {
           c.msg.textContent = 'Traduction : ' + done + ' / ' + total + ' textes'; c.bar.style.width = (total ? Math.round(100 * done / total) : 100) + '%';
-        });
+        };
+        var out = ext === 'pdf' ? await TradCore.translatePdf(buf, tr, prog) : await TradCore.translateBuffer(buf, ext, tr, prog);
         c.bar.style.width = '100%';
-        var blob = new Blob([out], { type: 'application/octet-stream' });
+        var blob = new Blob([out], { type: ext === 'pdf' ? 'application/pdf' : 'application/octet-stream' });
         var a = document.createElement('a'); a.className = 'dl';
         a.href = URL.createObjectURL(blob);
         a.download = f.name.replace(/\.[^.]+$/, '') + '_EN.' + ext;
