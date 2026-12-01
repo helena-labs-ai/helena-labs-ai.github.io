@@ -82,3 +82,5 @@ footer.pied { border-top:6px solid var(--ink); padding:34px 0 40px; }
  #divisions .carte { grid-column:span 2; }
  #divisions .carte:nth-child(n+4) { grid-column:span 3; }
 }
+
+.carte p a { display: inline-block; padding: 13px 0; }
