@@ -46,10 +46,10 @@
   </div>
   <div id="bar">
     <div id="chips">
-      <button class="chip" data-msg="Croquettes pour toi !" type="button">🐟 Croquettes</button>
-      <button class="chip" data-msg="On joue à la balle ?" type="button">🧶 Jouer</button>
-      <button class="chip" data-msg="Tu es mignon, je te fais un câlin !" type="button">🤍 Câlin</button>
-      <button class="chip" data-msg="Bonne nuit, fais dodo..." type="button">😴 Dodo</button>
+      <button class="chip" data-msg="Croquettes pour toi !" data-act="food" type="button">🐟 Croquettes</button>
+      <button class="chip" data-msg="On joue à la balle ?" data-act="play" type="button">🧶 Jouer</button>
+      <button class="chip" data-msg="Tu es mignon, je te fais un câlin !" data-act="affection" type="button">🤍 Câlin</button>
+      <button class="chip" data-msg="Bonne nuit, fais dodo..." data-act="sleep" type="button">😴 Dodo</button>
     </div>
     <form id="form" autocomplete="off">
       <input id="msg" type="text" maxlength="120" placeholder="Parle à Pixel…" aria-label="Parle à Pixel">
@@ -99,7 +99,7 @@
   // ---------- sons (WebAudio, synthèse, aucun fichier) ----------
   var Snd = (function(){
     var ac=null, muted=false, master=null, purr=null, lastMeow=-9, noiseBuf=null;
-    var stats={meow:0,purr:0,yawn:0,trill:0,init:0};
+    var stats={meow:0,purr:0,yawn:0,trill:0,init:0,kinds:{},hiss:0,crunch:0,bounce:0,chirp:0,snore:0};
     function init(){
       if(!ac){
         var C=window.AudioContext||window.webkitAudioContext; if(!C) return;
@@ -110,13 +110,17 @@
       if(ac.state==='suspended') ac.resume();
     }
     function ok(){ return ac && !muted; }
-    function meow(pitch, dur, vol){
-      if(!ok()) return; var now=ac.currentTime; if(now-lastMeow<0.4) return; lastMeow=now; stats.meow++;
-      pitch=(pitch||1)*(0.94+Math.random()*0.12); dur=(dur||0.7)*(0.92+Math.random()*0.2); vol=vol||0.5;
+    var KINDS={miaou:{a:420,b:820,c:470,d:1,v:1},mrow:{a:300,b:540,c:330,d:1.4,v:0.9},mew:{a:650,b:1180,c:780,d:0.6,v:0.85},yowl:{a:380,b:700,c:260,d:1.2,v:0.8}};
+    var KORDER=['miaou','mrow','mew','miaou','mew','mrow'];
+    function meow(pitch, dur, vol, kind){
+      if(!ok()) return;
+      if(!kind||!KINDS[kind]) kind=KORDER[Math.floor(Math.random()*KORDER.length)];
+      var K=KINDS[kind]; stats.kinds[kind]=(stats.kinds[kind]||0)+1; dur=(dur||0.7)*K.d; vol=(vol||0.5)*K.v; var now=ac.currentTime; if(now-lastMeow<0.4) return; lastMeow=now; stats.meow++;
+      pitch=(pitch||1)*(0.94+Math.random()*0.12); dur=dur*(0.92+Math.random()*0.2);
       var o=ac.createOscillator(); o.type='sawtooth';
-      o.frequency.setValueAtTime(420*pitch,now);
-      o.frequency.exponentialRampToValueAtTime(820*pitch,now+dur*0.3);
-      o.frequency.exponentialRampToValueAtTime(470*pitch,now+dur);
+      o.frequency.setValueAtTime(K.a*pitch,now);
+      o.frequency.exponentialRampToValueAtTime(K.b*pitch,now+dur*0.3);
+      o.frequency.exponentialRampToValueAtTime(K.c*pitch,now+dur);
       var vib=ac.createOscillator(), vg=ac.createGain(); vib.frequency.value=5.5+Math.random(); vg.gain.value=7*pitch; vib.connect(vg); vg.connect(o.frequency);
       var f=ac.createBiquadFilter(); f.type='bandpass'; f.Q.value=3;
       f.frequency.setValueAtTime(700,now); f.frequency.linearRampToValueAtTime(1900,now+dur*0.35); f.frequency.linearRampToValueAtTime(900,now+dur);
@@ -126,6 +130,27 @@
       o.connect(f); f.connect(lp); lp.connect(g); g.connect(master);
       o.start(now); vib.start(now); o.stop(now+dur+0.12); vib.stop(now+dur+0.12);
     }
+    function noiseBurst(t0,dur,type,freq,q,vol){
+      var src=ac.createBufferSource(); src.buffer=noiseBuf;
+      var f=ac.createBiquadFilter(); f.type=type; f.frequency.value=freq; f.Q.value=q;
+      var g=ac.createGain(); g.gain.setValueAtTime(0.0001,t0); g.gain.exponentialRampToValueAtTime(vol,t0+0.01); g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);
+      src.connect(f); f.connect(g); g.connect(master); src.start(t0); src.stop(t0+dur+0.05);
+    }
+    function hiss(){ if(!ok()) return; var now=ac.currentTime; stats.hiss++; noiseBurst(now,0.7,'highpass',3200,0.7,0.5); noiseBurst(now+0.05,0.5,'bandpass',5200,1.5,0.25); }
+    function crunch(){ if(!ok()) return; var now=ac.currentTime; stats.crunch++; for(var i=0;i<4;i++) noiseBurst(now+i*0.09+Math.random()*0.03,0.07,'bandpass',1500+Math.random()*1500,2,0.5); }
+    function bounce(){ if(!ok()) return; var now=ac.currentTime; stats.bounce++;
+      var o=ac.createOscillator(), g=ac.createGain(); o.type='sine'; o.frequency.setValueAtTime(520+Math.random()*120,now); o.frequency.exponentialRampToValueAtTime(180,now+0.14);
+      g.gain.setValueAtTime(0.0001,now); g.gain.exponentialRampToValueAtTime(0.5,now+0.01); g.gain.exponentialRampToValueAtTime(0.0001,now+0.16);
+      o.connect(g); g.connect(master); o.start(now); o.stop(now+0.2); }
+    function chirp(){ if(!ok()) return; var now=ac.currentTime; stats.chirp++;
+      for(var i=0;i<2;i++){ var t=now+i*0.13, o=ac.createOscillator(), g=ac.createGain(); o.type='triangle';
+        o.frequency.setValueAtTime(700+i*140,t); o.frequency.exponentialRampToValueAtTime(1100+i*180,t+0.09);
+        g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.4,t+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+0.11);
+        o.connect(g); g.connect(master); o.start(t); o.stop(t+0.14); } }
+    function snore(){ if(!ok()) return; var now=ac.currentTime; stats.snore++;
+      var o=ac.createOscillator(), lp=ac.createBiquadFilter(), g=ac.createGain(); o.type='sawtooth'; o.frequency.setValueAtTime(95,now); o.frequency.linearRampToValueAtTime(70,now+1.3);
+      lp.type='lowpass'; lp.frequency.value=380; g.gain.setValueAtTime(0.0001,now); g.gain.linearRampToValueAtTime(0.28,now+0.6); g.gain.linearRampToValueAtTime(0.0001,now+1.4);
+      o.connect(lp); lp.connect(g); g.connect(master); o.start(now); o.stop(now+1.5); }
     function trill(){
       if(!ok()) return; var now=ac.currentTime; stats.trill++;
       var pr=0.95+Math.random()*0.15, L=0.42;
@@ -175,11 +200,12 @@
       else if(s==='purr') purrOn(0.6);
       else if(s==='stretch') yawn();
       else if(s==='zoom') { meow(1.5,0.35,0.4); setTimeout(function(){ if(P.state==='zoom') meow(1.6,0.3,0.35); },1400); }
-      else if(s==='sleep') purrOn(0.18);
+      else if(s==='sleep'){ purrOn(0.18); snore(); }
+      else if(s==='hiss') hiss();
       else if(s==='talk') trill();
       else if(s==='think') trill();
     }
-    return {init:init, meow:meow, trill:trill, yawn:yawn, purrOn:purrOn, purrOff:purrOff, setMuted:setMuted, onState:onState,
+    return {init:init, hiss:hiss, crunch:crunch, bounce:bounce, chirp:chirp, snore:snore, meow:meow, trill:trill, yawn:yawn, purrOn:purrOn, purrOff:purrOff, setMuted:setMuted, onState:onState,
             stats:stats, isMuted:function(){return muted;}, ready:function(){return !!ac && ac.state==='running';}};
   })();
   window.pixelSound = Snd;
@@ -229,11 +255,11 @@
     return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   }
   var REACTIONS = {
-    greeting: {re:/salut|bonjour|coucou|hello/i, msg:'mrrp ! bonjour !'},
-    food:     {re:/croquette|manger|faim|poisson|lait|gamelle/i, msg:'*miam* nom nom...'},
-    play:     {re:/jouer|balle|jeu|souris|laser/i, msg:'ZOOM ! la balle !'},
-    affection:{re:/calin|caresse|aime|bravo|gentil|mignon/i, msg:'prrrrrr...'},
-    sleep:    {re:/dors|dodo|nuit|sieste|fatigu/i, msg:'*bâille* zzz...'},
+    greeting: {re:/salut|bonjour|coucou|hello/i, msg:['mrrp ! bonjour !','miaou ! salut !','prrt ? tu es là !']},
+    food:     {re:/croquette|manger|faim|poisson|lait|gamelle/i, msg:['*miam* nom nom...','des croquettes !! *crounch*','enfin à manger !']},
+    play:     {re:/jouer|balle|jeu|souris|laser/i, msg:['ZOOM ! la balle !','je l\'ai ! non... si !','attends-moi, balle !']},
+    affection:{re:/calin|caresse|aime|bravo|gentil|mignon/i, msg:['prrrrrr...','*frotte sa tête* mrrr','encore, encore...']},
+    sleep:    {re:/dors|dodo|nuit|sieste|fatigu/i, msg:['*bâille* zzz...','bonne nuit... mrrp...','*se roule en boule*']},
     fear:     {re:/chien|aspirateur|bain|eau|veterinaire|peur/i, msg:'CHHHH !'},
     sad:      {re:/triste|seul|pleure/i, msg:'*rron* je viens...'}
   };
@@ -250,18 +276,21 @@
     if (busy){ if(queue.indexOf(name)<0 && queue.length<2) queue.push(name); return; }
     busy = true; clearTimeout(busyTimer);
     if (P.state === 'sleep' && name !== 'sleep') { P.openGoal = 1; }
-    say(r.msg, 2600);
+    say(Array.isArray(r.msg)?pick(r.msg):r.msg, 2600);
+    if(name!=='fear' && name!=='sleep' && name!=='sad') P.joy = 0.55;
     if (name === 'greeting'){
       setState('idle'); P.openGoal=1; Snd.meow(1.15,0.6,0.5); P.affection+=0.5;
       busyTimer = setTimeout(finishReaction, 1500);
     } else if (name === 'food'){
-      addProp('bowl', 380, 520, 0);
+      addProp('bowl', 380, 520, 0); Snd.meow(1.2,0.5,0.5,'mew');
+      [900,1700,2500].forEach(function(d){ setTimeout(function(){ if(P.chase==='bowl') Snd.crunch(); }, d); });
       setState('idle');
       P.chase = 'bowl'; P.eatT = 0;
       busyTimer = setTimeout(function(){ P.chase=null; setState('purr'); Snd.purrOn(0.5); P.affection+=2;
         busyTimer = setTimeout(finishReaction, 1300); }, reduceMotion?2200:3600);
     } else if (name === 'play'){
-      dropBall(150); setState('pounce');
+      dropBall(150); setState('pounce'); Snd.chirp();
+      [350,800,1250].forEach(function(d){ setTimeout(function(){ if(P.chase==='ball') Snd.bounce(); }, d); });
       P.chase = 'ball';
       busyTimer = setTimeout(function(){
         P.chase=null; setState('zoom');
@@ -274,7 +303,7 @@
       setState('stretch'); P.openGoal=0;
       busyTimer = setTimeout(function(){ setState('sleep'); P.openGoal=0; busyTimer = setTimeout(finishReaction, 2200); }, reduceMotion?700:1800);
     } else if (name === 'fear'){
-      setState('hiss'); P.duck = 1; Snd.meow(1.7,0.5,0.4);
+      setState('hiss'); P.duck = 1;
       busyTimer = setTimeout(function(){ P.duck=0; setState('pounce');
         busyTimer = setTimeout(finishReaction, reduceMotion?500:1100); }, reduceMotion?900:1800);
     } else if (name === 'sad'){
@@ -350,7 +379,7 @@
     P.target = tgt;
     var k = 1 - Math.exp(-dt*8);
     P.look.x += (tgt.x-P.look.x)*k; P.look.y += (tgt.y-P.look.y)*k;
-    P.petting = Math.max(0, P.petting - dt*0.5);
+    P.petting = Math.max(0, P.petting - dt*0.5); P.joy = Math.max(0,(P.joy||0)-dt);
     P.earTwitch = Math.max(0, P.earTwitch - dt);
 
     if (P.chase && props.length){
@@ -565,12 +594,12 @@
       ctx.globalAlpha = 1;
     }
     if (P.state === 'purr' || (generation.active && busy)){
-      var n = reduceMotion ? 1 : 3;
+      var n = reduceMotion ? 1 : (P.state==='purr' && busy ? 6 : 3);
       ctx.font = '22px sans-serif';
       for (var j=0;j<n;j++){
-        var q = (P.time*0.8 + j/3) % 1;
+        var q = (P.time*0.8 + j/n) % 1;
         ctx.globalAlpha = 1-q; ctx.fillStyle = '#ff7a9c';
-        ctx.fillText('♥', 160+j*80+Math.sin(P.time*3+j)*8, 150-q*70);
+        ctx.fillText('♥', 110+j*(260/n)+Math.sin(P.time*3+j)*8, 160-q*80);
       }
       ctx.globalAlpha = 1;
     }
@@ -604,6 +633,9 @@
       hy += Math.sin(P.time*3)*(P.state==='talk'?6:3);
       hr = Math.sin(P.time*2)*0.04;
     }
+    if (P.joy>0){ var ju=1-P.joy/0.55; by -= Math.sin(ju*Math.PI)*(reduceMotion?10:55); sy += 0.06*Math.sin(ju*Math.PI); }
+    if (P.state==='purr' && busy){ hx += Math.sin(P.time*2.4)*(reduceMotion?3:18); hr += Math.sin(P.time*2.4)*0.08; by -= Math.abs(Math.sin(P.time*4.5))*(reduceMotion?0:7); }
+    if (P.state==='purr' && !busy && P.state==='purr'){}
     ctx.translate(240+bx, 500+by); ctx.scale(sx,sy); ctx.translate(-240,-500);
     drawTail(); drawBody();
     ctx.save(); ctx.translate(240+hx,330+hy); ctx.rotate(hr); ctx.translate(-240,-330);
@@ -626,7 +658,9 @@
   window.__pixel.state = function(){ return P.state; };
   window.__pixel.props = activeProps;
   window.__pixel.bubbleText = function(){ return bubble.textContent; };
-  window.__pixel.react = function(name){ startReaction(name); };
+  window.__pixel.react = function(name){ Snd.init(); startReaction(name); };
+  window.__pixel.isBusy = function(){ return busy; };
+  window.__pixel.sound = Snd;
   window.__pixel.norm = norm;
   window.__pixel.reactToText = function(text){ return reactTo(text); };
   window.__pixel.setBubbleText = function(t){ setBubble(t); };
@@ -683,12 +717,12 @@
     msg.value=''; setBusy(true);
     window.__pixel.reactToText(q);
     window.__pixel.setBubble('…');
-    window.__pixel.setState('think');
+    if(!window.__pixel.isBusy()) window.__pixel.setState('think');
     var got = '';
     try {
       PixelGPT.sayAsync(q, {temperature:0.7}, function(t){
         got = t || '';
-        if(got){ window.__pixel.setBubble(got); window.__pixel.setState('talk'); }
+        if(got){ window.__pixel.setBubble(got); if(!window.__pixel.isBusy()) window.__pixel.setState('talk'); }
         else window.__pixel.setBubble('…');
       }, function(t){
         got = String(t||got||'').trim();
@@ -713,12 +747,12 @@
   send.addEventListener('click', envoyer);
   msg.addEventListener('keydown', function(e){ if(e.key==='Enter' && !e.isComposing){ envoyer(e); } });
   document.querySelectorAll('.chip').forEach(function(btn){
-    btn.addEventListener('click', function(){ sendMessage(btn.getAttribute('data-msg')); });
+    btn.addEventListener('click', function(){ var a=btn.getAttribute('data-act'); if(a){ window.__pixel.react(a); } else { sendMessage(btn.getAttribute('data-msg')); } });
   });
   window.__pixel.say = sendMessage;
   window.__pixel.setState = function(s){ window.__pixel.enterState(s); };
   window.__pixel.finishTalk = function(){
-    if(generation.active) return;
+    if(generation.active || window.__pixel.isBusy()) return;
     window.__pixel.setState('idle');
     window.__pixel.hideBubbleLater();
   };
