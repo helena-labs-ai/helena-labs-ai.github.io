@@ -215,9 +215,9 @@
   ['pointerdown','keydown','touchstart'].forEach(function(ev){ window.addEventListener(ev, function(){ Snd.init(); }, {capture:true, passive:true}); });
 
   var LINES = {
-    traine: ['mrrp... encore cinq minutes...', '*bâille*', 'trop tôt pour bouger...'],
-    curieux: ['tiens, c\'est quoi ça ?', 'je te regarde...', 'miaou ?'],
-    fou: ['ZOOM ! ZOOM !', 'on joue ? on joue ?', 'je suis un tigre !'],
+    traine: ['hmm... encore dodo...', '*bâille*', 'j\'ai encore sommeil...'],
+    curieux: ['c\'est quoi, ça ?', 'je te regarde !', 'miaou ?'],
+    fou: ['ZOOM ! ZOOM !', 'on joue ? on joue ?', 'je suis un gros tigre !'],
     dort: ['zzz...', 'chuuut, je dors...']
   };
   var saySticky = false;
@@ -712,6 +712,50 @@
     HIST.push({q:q, a:a}); if(HIST.length>20) HIST=HIST.slice(-20);
     save(); render();
   }
+
+  // ---------- Voix d'enfant de 5 ans : phrases courtes, mots simples ----------
+  var KID = [
+    [/\b(au revoir|a plus|a bientot|a demain|bye|ciao|bonne nuit|a tout a l heure|je m en vais|je pars)\b/, ["Au revoir ! Reviens vite, hein ?", "Déjà ? Oh non... Reviens !", "Bonne nuit ! Je fais dodo.", "Salut ! Je garde la maison."]],
+    [/\b(salut|bonjour|coucou|hello|bonsoir|hey|yo)\b/, ["Coucou ! Je suis content !", "Salut ! Tu viens jouer ?", "Bonjour ! Miaou !", "Oh, c'est toi ! Coucou !"]],
+    [/(comment (tu )?t appelle|ton nom|ton prenom|qui es tu|t es qui|tu es qui)/, ["Moi, c'est Pixel ! Je suis un chat.", "Je m'appelle Pixel. Et toi ?", "Pixel ! Je suis noir comme la nuit."]],
+    [/(ca va|comment (tu )?vas|comment (tu )?te sens|la forme|quoi de neuf)/, ["Ça va bien ! J'ai mangé des croquettes.", "Oui ! Je suis content. Et toi ?", "Très bien ! J'ai fait dodo."]],
+    [/(quel age|tu as quel|\bans\b|age as)/, ["J'ai cinq ans ! Presque grand.", "Cinq ans ! Je sais compter jusqu'à dix.", "J'ai cinq ans. Et toi ?"]],
+    [/(tu es quoi|t es quoi|tu es un|un chat|robot|vrai chat|vivant)/, ["Je suis un chat ! Un chat noir.", "Moi, un chat ! Avec des moustaches !", "Je suis Pixel le chat. Miaou !"]],
+    [/(croquette|manger|mange|faim|miam|gamelle|patee|poulet|poisson|lait|gouter|repas|nourriture)/, ["Miam, des croquettes ! J'en veux !", "J'ai faim ! Tu en as ?", "Les croquettes, c'est le meilleur !", "Miam miam ! Encore, encore !"]],
+    [/(jouer|joue|\bjeu\b|jeux|balle|ficelle|cache cache|courir|\bcours\b)/, ["Oui ! Je veux jouer ! Je veux jouer !", "Ouiii ! La balle ! Où elle est ?", "On joue ? Je cours très vite !", "Youpi ! Je saute !"]],
+    [/(merci|bravo|super|genial|bien joue|\btop\b|cool|felicitation)/, ["Oh, merci ! Je suis fier !", "Youpi ! C'est bien, hein ?", "Merci ! Tu es gentil."]],
+    [/(calin|caresse|gratouille|bisou|je t aime|aime bien|gentil|mignon|\bbeau\b|doux|adorable|\bami\b)/, ["Oh, j'aime ça ! Prrr prrr.", "Encore un câlin ! S'il te plaît !", "Moi aussi je t'aime !", "Prrr... c'est doux. J'aime."]],
+    [/(dodo|dormir|dors|sieste|fatigue|sommeil|reve|coucher)/, ["Dodo ? Oui, j'ai sommeil...", "Je fais dodo sur le canapé. Chut !", "Zzz... oh pardon. Je dors presque.", "Les chats font beaucoup dodo !"]],
+    [/(chien|aspirateur|bain|orage|tonnerre|douche|feu d artifice|peur|monstre)/, ["Ouh là là ! J'ai peur ! Pas ça !", "Non non non ! Je me cache !", "Pfff ! Pas content ! J'ai peur !"]],
+    [/(souris|oiseau|mouche|insecte|papillon|araignee|lumiere|laser)/, ["Où ça ? Je veux l'attraper !", "Je la vois ! Je saute !", "Chuut. Je guette... Hop !"]],
+    [/(triste|pleure|\bmal\b|malade|pas bien|fache|colere|\bseul\b|ennui)/, ["Oh... ne sois pas triste. Je suis là.", "Je te fais un câlin. Prrr.", "Pas triste ! On joue ensemble ?"]],
+    [/(helena)/, ["Helena, c'est ma copine ! Elle est gentille.", "Helena m'a fait. Elle est très forte !", "J'aime bien Helena. Elle est douce."]],
+    [/(couleur|noir|poils|fourrure|moustache|queue|oreille|yeux)/, ["Je suis tout noir. Comme la nuit !", "J'ai une grande queue ! Regarde !", "Mes moustaches sont rigolotes, hein ?"]],
+    [/(blague|rigol|drole|rire|marrant)/, ["Euh... c'est quoi une blague ? Miaou !", "Hihi ! Moi je rigole quand je cours.", "Je sais pas de blague. Mais j'aime rire !"]],
+    [/(pourquoi|comment ca|c est quoi|qu est ce|explique)/, ["Je sais pas... Je suis petit.", "Hmm... c'est dur. Demande à Helena !", "Je sais pas. Et toi, tu sais ?"]],
+    [/(tu aimes|tu veux|ta couleur preferee|ton jeu|prefere)/, ["J'aime les croquettes, la balle et les câlins !", "Moi j'aime jouer. Et dormir. Et manger !", "Les câlins, c'est mon préféré !"]],
+    [/(\boui\b|ouais|d accord|\bok\b|bien sur)/, ["Oui ! D'accord !", "Youpi ! Oui oui oui !", "Ok ! Miaou !"]],
+    [/(\bnon\b|\bnan\b|jamais|pas du tout)/, ["Oh non... pourquoi ?", "Non ? Mais moi je veux !", "Hmm... d'accord."]]
+  ];
+  var KID_ANY = ["Je comprends pas tout... Mais j'aime bien !", "Hein ? Moi, je veux des croquettes.", "Miaou ? Dis-moi autre chose !", "Hmm... on joue plutôt ?", "Je suis petit. Je sais pas tout !", "C'est quoi ? Explique avec des mots faciles !"];
+  var kidLast = {};
+  function kidPick(key, arr){
+    var i = Math.floor(Math.random()*arr.length);
+    if(arr.length>1 && kidLast[key]===i) i=(i+1)%arr.length;
+    kidLast[key]=i; return arr[i];
+  }
+  function kidReply(text){
+    var t = (window.__pixel.norm ? window.__pixel.norm(text) : String(text).toLowerCase()).replace(/['’\-]/g,' ');
+    for(var k=0;k<KID.length;k++){ if(KID[k][0].test(t)) return kidPick('k'+k, KID[k][1]); }
+    return kidPick('any', KID_ANY);
+  }
+  function kidSay(q, part, done){
+    var r = kidReply(q), i = 0;
+    setTimeout(function step(){
+      i = Math.min(r.length, i+2); part(r.slice(0,i));
+      if(i<r.length) setTimeout(step, 38); else setTimeout(function(){ done(r); }, 120);
+    }, 650);
+  }
   function sendMessage(text){
     var q = String(text||'').trim().slice(0,120);
     if(!q || generation.active) return false;
@@ -720,21 +764,23 @@
     window.__pixel.setBubble('…');
     if(!window.__pixel.isBusy()) window.__pixel.setState('think');
     var got = '';
+    var useModel = /[?&]modele=1/.test(location.search);
+    var run = useModel ? function(p,d){ PixelGPT.sayAsync(q, {temperature:0.7}, p, d); } : function(p,d){ kidSay(q,p,d); };
     try {
-      PixelGPT.sayAsync(q, {temperature:0.7}, function(t){
+      run(function(t){
         got = t || '';
         if(got){ window.__pixel.setBubble(got); if(!window.__pixel.isBusy()) window.__pixel.setState('talk'); }
         else window.__pixel.setBubble('…');
       }, function(t){
         got = String(t||got||'').trim();
-        if(!got) got='mrrp… j\'ai perdu mon fil.';
+        if(!got) got='Oups... j\'ai oublié.';
         window.__pixel.setBubble(got);
         window.__pixel.reactToText(got);
         finish(q, got);
         setTimeout(function(){ window.__pixel.finishTalk(); }, 1400);
       });
     } catch(e){
-      got='mrrp… j\'ai perdu mon fil.';
+      got='Oups... j\'ai oublié.';
       window.__pixel.setBubble(got); finish(q, got);
       setTimeout(function(){ window.__pixel.finishTalk(); }, 1400);
     }
