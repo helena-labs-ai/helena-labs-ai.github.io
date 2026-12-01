@@ -360,6 +360,7 @@
     if (r < 0.3) { setState('stretch'); say('*s\'étire*'); return; }
     if (m === 'fou' && r < 0.7) { setState('zoom'); say(pick(LINES.fou)); return; }
     say(pick(LINES[m]));
+    if (Math.random() < 0.65) { Snd.meow(0.85+Math.random()*0.5, 0.35+Math.random()*0.35, 0.28); if (Math.random()<0.3) setTimeout(function(){ if(P.state==='idle') Snd.meow(1.1,0.3,0.22); }, 900); }
   }
 
   function update(dt){
