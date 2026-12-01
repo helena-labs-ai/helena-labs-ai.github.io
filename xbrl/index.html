@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%231a1a2e'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='%23e0245e' font-family='sans-serif' font-weight='900'%3EX%3C/text%3E%3C/svg%3E">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Générateur XBRL · Helena Labs</title>
+<meta name="description" content="Génère une instance XBRL IFRS depuis un modèle Excel, entièrement dans ton navigateur, sans envoi de fichier.">
+<style>
+:root{--paper:#f7f4ed;--card:#fffdf7;--ink:#18202c;--soft:#5b6472;--accent:#d1495b;--line:#18202c;--jaune:#fff3b0}
+html[data-theme="noir"]{--paper:#12161d;--card:#1b222c;--ink:#f1f3f6;--soft:#b5becb;--accent:#ff8b6b;--line:#6f7c8d;--jaune:#5b5326}
+@media (prefers-color-scheme: dark){html:not([data-theme="blanc"]){--paper:#12161d;--card:#1b222c;--ink:#f1f3f6;--soft:#b5becb;--accent:#ff8b6b;--line:#6f7c8d;--jaune:#5b5326}}
+*{box-sizing:border-box}
+html,body{margin:0;max-width:100%;overflow-x:hidden}
+body{background:var(--paper);color:var(--ink);font:17px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:inherit}
+[hidden]{display:none!important}
+.wrap{width:min(1100px,100% - 32px);margin-inline:auto}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.nav{background:var(--card);border-bottom:3px solid var(--line)}
+.nav .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 0}
+.marque{display:inline-flex;align-items:center;min-height:44px;font-weight:900;font-size:22px;text-decoration:none;letter-spacing:-.5px}
+.marque span{color:var(--accent)}
+.barre button{min-width:44px}
+.barre{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.btn,.barre a,.barre button{min-height:44px;font-size:16px;padding:8px 14px;border:2px solid var(--line);background:var(--card);color:var(--ink);text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;border-radius:2px}
+.btn:hover,.barre a:hover,.barre button:hover{border-color:var(--accent);color:var(--accent)}
+.btn.primary{background:var(--ink);color:var(--paper)}
+.btn.primary:hover{background:var(--accent);border-color:var(--accent);color:#fff}
+.fil a{display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.ligne{background:var(--jaune);color:var(--ink)}
+h1{font-size:clamp(30px,8vw,52px);line-height:1.05;margin:12px 0 8px;letter-spacing:-1px}
+h2{font-size:24px;margin:0 0 6px}
+h3{font-size:19px;margin:0 0 8px}
+.intro{max-width:70ch;font-size:19px;margin:8px 0 18px;color:var(--soft)}
+.etape{border:3px solid var(--line);background:var(--card);padding:18px;margin:18px 0 22px}
+.etape-tete{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px}
+.num{flex:0 0 auto;width:44px;height:44px;display:grid;place-items:center;background:var(--ink);color:var(--paper);border-radius:50%;font-weight:900;font-size:20px}
+.cartes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}
+.carte{position:relative;display:flex;flex-direction:column;gap:6px;min-height:96px;padding:14px;border:3px solid var(--line);cursor:pointer;background:var(--card)}
+.carte:focus-within,.carte.selectionnee{border-color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
+.carte input{position:absolute;opacity:0;width:1px;height:1px}
+.carte b{font-size:18px;line-height:1.25}
+.carte small{color:var(--soft);font-size:15px}
+.carte .tag{font-size:12px;letter-spacing:.08em;color:var(--accent);font-weight:800}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.Zone,.zone{border:3px dashed var(--line);background:var(--card);padding:28px 16px;text-align:center;cursor:pointer;min-height:130px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.zone:hover,.zone.survol,.zone:focus{border-color:var(--accent);outline:none}
+.zone b{font-size:21px}
+.zone span{color:var(--soft)}
+input[type=file]{font-size:16px;max-width:100%;min-height:44px}
+.champ{width:100%;font-size:16px;min-height:44px;padding:8px 10px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
+.privacy{margin-top:14px;padding:10px 12px;background:var(--jaune);border:2px solid var(--line);font-weight:700}
+#etat{font-size:16px;min-height:24px;margin-top:10px;color:var(--soft)}
+#resultats{display:none;margin-top:18px;border-top:2px solid var(--line);padding-top:16px}
+.liste{list-style:none;margin:0 0 16px;padding:0;display:flex;flex-direction:column;gap:8px}
+.liste li{padding:10px 12px;border-left:5px solid var(--soft);background:var(--paper);overflow-wrap:anywhere}
+.liste li.ok{border-color:#22883f}
+.liste li.erreur{border-color:#d1495b}
+.liste li.attention{border-color:#d98a00}
+.ref{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;color:var(--soft)}
+.table-wrap{overflow-x:auto;border:2px solid var(--line);margin-bottom:14px}
+table{border-collapse:collapse;width:100%;min-width:520px;font-size:15px}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--soft);vertical-align:top}
+th{background:var(--paper);font-size:13px;letter-spacing:.03em}
+td.val,th.val{text-align:right;white-space:nowrap}
+tr.total td{font-weight:800;background:var(--paper)}
+.note{font-size:15px;color:var(--soft);margin:10px 0 0}
+.pied{background:var(--card);border-top:3px solid var(--line);margin-top:32px;padding:24px 0}
+.pied .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:16px}
+.pied h4{font-size:14px;letter-spacing:.08em;margin:0 0 8px}
+.pied a{display:flex;align-items:center;min-height:44px;padding:5px 0;font-size:16px}
+.honete{margin-top:20px;padding:12px;border:2px solid var(--line);background:var(--paper);font-size:15px}
+@media (max-width:520px){.wrap{width:min(1100px,100% - 24px)}.etape{padding:14px}.intro{font-size:17px}.carte{padding:12px}}
+</style>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap">
+    <a class="marque" href="https://helena-labs-ai.github.io/">Helena<span>Labs</span></a>
+    <div class="barre">
+      <a href="../soft.html">Helena soft</a>
+      <button type="button" id="b-theme" aria-label="Changer de thème">☾</button>
+    </div>
+  </div>
+</header>
+
+<main>
+<div class="wrap">
+  <p class="fil mono" style="font-size:14px;color:var(--soft)"><a href="https://helena-labs-ai.github.io/">Helena Labs</a> / <a href="../soft.html">Helena soft</a> / Générateur XBRL</p>
+  <h1>Générateur XBRL</h1>
+  <p class="intro">Trois étapes pour transformer un modèle Excel rempli en instance XBRL sur la taxonomie IFRS. Tout se passe ici, dans ton navigateur.</p>
+
+  <section class="etape" aria-labelledby="titre-etape-1">
+    <div class="etape-tete"><span class="num">1</span><div><h2 id="titre-etape-1">Choisis l'état financier</h2><p class="note">Le modèle définit les lignes, les totaux et les contrôles.</p></div></div>
+    <div id="modeles" class="cartes" role="radiogroup" aria-label="Modèles d'états financiers"></div>
+  </section>
+
+  <section class="etape" aria-labelledby="titre-etape-2">
+    <div class="etape-tete"><span class="num">2</span><div><h2 id="titre-etape-2">Télécharge et remplis le modèle Excel</h2><p class="note" id="modele-choisi">Choisis d'abord un état à l'étape 1.</p></div></div>
+    <div class="actions">
+      <button type="button" class="btn primary" id="dl-modele" disabled>Télécharger le modèle Excel</button>
+      <button type="button" class="btn ligne" id="dl-exemple" disabled>Télécharger un exemple rempli</button>
+    </div>
+  </section>
+
+  <section class="etape" aria-labelledby="titre-etape-3">
+    <div class="etape-tete"><span class="num">3</span><div><h2 id="titre-etape-3">Dépose le fichier rempli</h2><p class="note">Le contrôle et la génération se font immédiatement, sans envoi.</p></div></div>
+    <div id="zone" class="zone" tabindex="0" role="button" aria-label="Choisir ou déposer le fichier Excel rempli">
+      <b>Glisse ton fichier .xlsx ici</b>
+      <span>ou touche pour le choisir · uniquement .xlsx</span>
+      <input type="file" id="fichier" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+    </div>
+    <p id="etat" role="status" aria-live="polite"></p>
+    <div id="resultats" aria-live="polite">
+      <h3>Contrôle du fichier</h3>
+      <ul id="messages" class="liste"></ul>
+      <h3>Aperçu des faits</h3>
+      <div class="table-wrap"><table id="apercu"><thead><tr><th>Code IFRS</th><th>Libellé</th><th class="val">N</th><th class="val">N-1</th></tr></thead><tbody></tbody></table></div>
+      <div class="actions">
+        <button type="button" class="btn primary" id="dl-xbrl" hidden>Télécharger le fichier XBRL</button>
+        <button type="button" class="btn" id="dl-rapport" hidden>Télécharger le rapport (.txt)</button>
+      </div>
+    </div>
+    <p class="privacy">Rien n'est envoyé : le fichier reste dans ton navigateur.</p>
+    <p class="honete">Instance XBRL sur la taxonomie IFRS (états primaires simplifiés). Ce n'est pas un dépôt réglementaire : pas de taxonomies EBA/COREP/FINREP, pas d'envoi à ONEGATE.</p>
+  </section>
+</div>
+</main>
+
+<footer class="pied"><div class="wrap">
+  <div class="cols">
+    <div><h4 class="mono">GÉNÉRATEUR XBRL</h4><a href="https://helena-labs-ai.github.io/">Helena Labs</a><a href="../soft.html">Retour à Helena soft</a></div>
+    <div><h4 class="mono">À PROPOS</h4><a href="../soft.html">Les logiciels Helena</a><a href="https://helena-labs-ai.github.io/">Accueil du site</a></div>
+  </div>
+  <p class="note">Outil local et fictif de démonstration. Aucun fichier n'est transmis à un serveur.</p>
+</div></footer>
+
+<script src="jszip.min.js"></script>
+<script src="catalog.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
