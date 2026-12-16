@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Frôlement</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background: #000;
+            overflow: hidden;
+            touch-action: none;
+        }
+        canvas {
+            background: #000;
+            display: block;
+            image-rendering: pixelated;
+        }
+        #gameOver {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.8);
+            color: #fff;
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            font-family: Arial, sans-serif;
+            display: none;
+        }
+        #replay {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            margin-top: 10px;
+            cursor: pointer;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="game" width="360" height="640"></canvas>
+    <div id="gameOver">
+        <h2>Game Over</h2>
+        <p>Score: <span id="finalScore">0</span></p>
+        <button id="replay">REJOUER</button>
+    </div>
+    <script>
+        (function(){
+            'use strict';
+            var W = 360, H = 640;
+            var canvas = document.getElementById('game');
+            var ctx = canvas.getContext('2d');
+            var gameOverEl = document.getElementById('gameOver');
+            var finalScoreEl = document.getElementById('finalScore');
+            var replayBtn = document.getElementById('replay');
+
+            // Game state
+            var G = {
+                state: 'menu',
+                score: 0,
+                lives: 3,
+                gauge: 0,
+                shipX: 180,
+                shipY: 520,
+                enemies: [],
+                grazeCount: 0,
+                fx: { sparks: 0, flash: 0 },
+                start: function() {
+                    G.state = 'play';
+                    G.score = 0;
+                    G.lives = 3;
+                    G.gauge = 0;
+                    G.shipX = 180;
+                    G.shipY = 520;
+                    G.enemies = [];
+                    G.grazeCount = 0;
+                    G.fx.sparks = 0;
+                    G.fx.flash = 0;
+                    invincible = 0;
+                    spawnTimer = 1.5;
+                    playTime = 0;
+                    barPulse = 0;
+                    shot = 0;
+                    particles = [];
+                    last = 0; // Réinitialisation de last
+                    hideGameOver();
+                    requestAnimationFrame(loop); // Relance la boucle d'animation
+                },
+                setShip: function(x, y) {
+                    G.shipX = clamp(num(x, G.shipX), 14, W - 14);
+                    G.shipY = clamp(num(y, G.shipY), 14, H - 14);
+                },
+                spawnEnemy: function(type, x, y, vx, vy) {
+                    return addEnemy(type, x, y, vx, vy);
+                },
+                fire: function() {
+                    if (G.gauge < 0.1) return;
+                    var count = Math.floor(G.gauge * 10 + 1e-9);
+                    var list = [];
+                    for (var i = 0; i < G.enemies.length; i++) {
+                        var e = G.enemies[i];
+                        if (Math.abs(e.x - G.shipX) <= 30 && e.y >= 0 && e.y <= G.shipY) list.push(e);
+                    }
+                    list.sort(function(a, b) { return a.y - b.y; });
+                    for (var j = 0; j < count && j < list.length; j++) {
+                        var k = G.enemies.indexOf(list[j]);
+                        if (k >= 0) { G.enemies.splice(k, 1); G.score += 50; }
+                    }
+                    G.gauge = Math.max(0, Math.round((G.gauge - 0.5) * 1000) / 1000);
+                    shot = 1;
+                },
+                step: function(dt) {
+                    var d = Math.max(0, num(dt, 0));
+                    if (G.state !== 'play') {
+                        decayParticles(d);
+                        G.fx.flash = Math.max(0, G.fx.flash - d * 3);
+                        return;
+                    }
+                    playTime += d;
+                    invincible = Math.max(0, invincible - d);
+                    barPulse = Math.max(0, barPulse - d * 2.5);
+                    shot = Math.max(0, shot - d * 3);
+                    G.fx.flash = Math.max(0, G.fx.flash - d * 3);
+                    decayParticles(d);
+
+                    for (var i = G.enemies.length - 1; i >= 0; i--) {
+                        var e = G.enemies[i];
+                        if (e.manual || e.type === 'droit') {
+                            e.x += e.vx * d;
+                            e.y += e.vy * d;
+                        } else if (e.type === 'zigzag') {
+                            e.phase += d * 3;
+                            e.y += e.vy * d;
+                            e.x = e.baseX + Math.sin(e.phase) * 50;
+                        } else {
+                            var dx = G.shipX - e.x, dy = G.shipY - e.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
+                            e.vx = dx / len * 100;
+                            e.vy = dy / len * 100;
+                            e.x += e.vx * d;
+                            e.y += e.vy * d;
+                        }
+                        if (e.y > 680 || e.x < -60 || e.x > 420) {
+                            G.enemies.splice(i, 1);
+                            continue;
+                        }
+                        var ax = e.x - G.shipX, ay = e.y - G.shipY, dist = Math.sqrt(ax * ax + ay * ay);
+                        if (dist < 25) {
+                            if (invincible <= 0) {
+                                G.lives = Math.max(0, G.lives - 1);
+                                invincible = 1.2;
+                                G.fx.flash = Math.max(G.fx.flash, 0.6);
+                            }
+                            G.enemies.splice(i, 1);
+                            continue;
+                        }
+                        if (dist < 45 && !e.grazed) {
+                            e.grazed = true;
+                            G.grazeCount += 1;
+                            G.score += 10;
+                            G.gauge = Math.min(1, Math.round((G.gauge + 0.1) * 1000) / 1000);
+                            barPulse = 1;
+                            G.fx.flash = 1;
+                            burst(e.x, e.y);
+                        }
+                    }
+
+                    spawnTimer -= d;
+                    while (spawnTimer <= 0) {
+                        autoSpawn();
+                        spawnTimer += Math.max(0.6, 1.5 - Math.floor(playTime / 5) * 0.1);
+                    }
+
+                    if (G.lives <= 0) {
+                        G.lives = 0;
+                        G.state = 'over';
+                        showGameOver();
+                    }
+                }
+            };
+
+            // Game variables
+            var invincible = 0;
+            var spawnTimer = 1.5;
+            var playTime = 0;
+            var barPulse = 0;
+            var shot = 0;
+            var particles = [];
+            var stars = [];
+            var last = 0;
+
+            // Initialize stars
+            for (var s = 0; s < 55; s++) {
+                stars.push({
+                    x: Math.random() * W,
+                    y: Math.random() * H,
+                    a: 0.2 + Math.random() * 0.6,
+                    r: 0.5 + Math.random() * 1.5
+                });
+            }
+
+            // Helper functions
+            function num(v, d) { return typeof v === 'number' && isFinite(v) ? v : d; }
+            function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+            function addEnemy(type, x, y, vx, vy) {
+                var t = type === 'zigzag' || type === 'plongeur' ? type : 'droit';
+                var given = typeof vx === 'number' && isFinite(vx) && typeof vy === 'number' && isFinite(vy);
+                var px = clamp(num(x, 180), -50, 410), py = num(y, -30);
+                var evx = given ? vx : 0, evy = given ? vy : (t === 'zigzag' ? 120 : 150);
+
+                if (t === 'plongeur' && !given) {
+                    var dx = G.shipX - px, dy = G.shipY - py, len = Math.sqrt(dx * dx + dy * dy) || 1;
+                    evx = dx / len * 100;
+                    evy = dy / len * 100;
+                }
+
+                if (G.enemies.length >= 40) return null;
+
+                var e = {
+                    x: px,
+                    y: py,
+                    r: 15,
+                    type: t,
+                    grazed: false,
+                    vx: evx,
+                    vy: evy,
+                    manual: given,
+                    baseX: px,
+                    phase: 0
+                };
+                G.enemies.push(e);
+                return e;
+            }
+
+            function burst(x, y) {
+                for (var i = 0; i < 8; i++) {
+                    var a = Math.random() * Math.PI * 2, sp = 45 + Math.random() * 95;
+                    particles.push({
+                        x: x,
+                        y: y,
+                        vx: Math.cos(a) * sp,
+                        vy: Math.sin(a) * sp,
+                        life: 0.3 + Math.random() * 0.2
+                    });
+                }
+                G.fx.sparks = particles.length;
+            }
+
+            function decayParticles(dt) {
+                for (var i = particles.length - 1; i >= 0; i--) {
+                    var p = particles[i];
+                    p.life -= dt;
+                    p.x += p.vx * dt;
+                    p.y += p.vy * dt;
+                    if (p.life <= 0) particles.splice(i, 1);
+                }
+                G.fx.sparks = particles.length;
+            }
+
+            function autoSpawn() {
+                if (G.enemies.length >= 40) return;
+                var x = 25 + Math.random() * (W - 50), y = -30;
+                if (Math.sqrt((x - G.shipX) * (x - G.shipX) + (y - G.shipY) * (y - G.shipY)) < 200)
+                    y = Math.min(y, G.shipY - 220);
+                var r = Math.random(), t = r < 0.5 ? 'droit' : (r < 0.8 ? 'zigzag' : 'plongeur');
+                addEnemy(t, x, y);
+            }
+
+            function showGameOver() {
+                finalScoreEl.textContent = G.score;
+                gameOverEl.style.display = 'block';
+            }
+
+            function hideGameOver() {
+                gameOverEl.style.display = 'none';
+            }
+
+            // Render function
+            function render() {
+                ctx.clearRect(0, 0, W, H);
+
+                // Draw stars
+                for (var i = 0; i < stars.length; i++) {
+                    var s = stars[i];
+                    ctx.fillStyle = 'rgba(255,255,255,' + s.a + ')';
+                    ctx.beginPath();
+                    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Draw ship
+                ctx.fillStyle = invincible > 0 && Math.floor(invincible * 10) % 2 === 0 ? '#ff0000' : '#00ffff';
+                ctx.beginPath();
+                ctx.moveTo(G.shipX, G.shipY - 15);
+                ctx.lineTo(G.shipX - 10, G.shipY + 10);
+                ctx.lineTo(G.shipX + 10, G.shipY + 10);
+                ctx.closePath();
+                ctx.fill();
+
+                // Draw enemies
+                for (var j = 0; j < G.enemies.length; j++) {
+                    var e = G.enemies[j];
+                    ctx.fillStyle = e.grazed ? '#ff00ff' : '#ff0000';
+                    ctx.beginPath();
+                    ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Draw particles
+                for (var k = 0; k < particles.length; k++) {
+                    var p = particles[k];
+                    var alpha = p.life > 0.2 ? 1 : p.life * 5;
+                    ctx.fillStyle = 'rgba(255,255,0,' + alpha + ')';
+                    ctx.fillRect(p.x - 1, p.y - 1, 2, 2);
+                }
+
+                // Draw UI
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '16px Arial';
+                ctx.textAlign = 'left';
+                ctx.fillText('Score: ' + G.score, 10, 20);
+                ctx.fillText('Lives: ' + G.lives, 10, 40);
+
+                // Draw gauge
+                var gaugeWidth = 100 * G.gauge;
+                ctx.fillStyle = barPulse > 0 ? '#00ff00' : '#00aa00';
+                ctx.fillRect(10, 50, gaugeWidth, 10);
+                ctx.strokeStyle = '#ffffff';
+                ctx.strokeRect(10, 50, 100, 10);
+
+                // Draw flash effect
+                if (G.fx.flash > 0) {
+                    ctx.fillStyle = 'rgba(255,255,255,' + G.fx.flash + ')';
+                    ctx.fillRect(0, 0, W, H);
+                }
+
+                // Draw shot effect
+                if (shot > 0) {
+                    ctx.fillStyle = 'rgba(0,255,255,' + shot + ')';
+                    ctx.beginPath();
+                    ctx.arc(G.shipX, G.shipY, 30, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Draw menu text
+                if (G.state === 'menu') {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = '24px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('Frôlement', W / 2, H / 2 - 30);
+                    ctx.font = '16px Arial';
+                    ctx.fillText('Appuyez pour commencer', W / 2, H / 2);
+                    ctx.fillText('Flèches/WASD: déplacer', W / 2, H / 2 + 30);
+                    ctx.fillText('Espace: tirer', W / 2, H / 2 + 50);
+                }
+            }
+
+            // Input handling
+            function handleKeyboard(e) {
+                if (G.state !== 'play') return;
+
+                switch (e.key) {
+                    case 'ArrowUp':
+                    case 'w':
+                    case 'W':
+                        G.setShip(G.shipX, G.shipY - 40);
+                        break;
+                    case 'ArrowDown':
+                    case 's':
+                    case 'S':
+                        G.setShip(G.shipX, G.shipY + 40);
+                        break;
+                    case 'ArrowLeft':
+                    case 'a':
+                    case 'A':
+                        G.setShip(G.shipX - 40, G.shipY);
+                        break;
+                    case 'ArrowRight':
+                    case 'd':
+                    case 'D':
+                        G.setShip(G.shipX + 40, G.shipY);
+                        break;
+                    case ' ':
+                        G.fire();
+                        break;
+                }
+            }
+
+            function handlePointer(e) {
+                if (G.state === 'menu') {
+                    G.start();
+                    return;
+                }
+
+                if (G.state === 'play') {
+                    var rect = canvas.getBoundingClientRect();
+                    var x = e.clientX - rect.left;
+                    var y = e.clientY - rect.top;
+                    G.setShip(x, y - 40);
+                }
+            }
+
+            // Event listeners
+            document.addEventListener('keydown', handleKeyboard);
+            canvas.addEventListener('pointermove', handlePointer);
+            canvas.addEventListener('pointerdown', handlePointer);
+            replayBtn.addEventListener('click', function() {
+                G.start();
+            });
+
+            // Game loop
+            function loop(timestamp) {
+                if (!last) last = timestamp;
+                const dt = Math.min((timestamp - last) / 1000, 1/30);
+                G.step(dt);
+                render();
+                last = timestamp;
+                if (G.state !== 'over') requestAnimationFrame(loop);
+            }
+
+            // Expose game state
+            window.__game = G;
+            window.__state = G;
+
+            // Start the game
+            requestAnimationFrame(loop);
+        })();
+    </script>
+</body>
+</html>
+

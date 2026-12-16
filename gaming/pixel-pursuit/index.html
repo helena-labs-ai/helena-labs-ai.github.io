@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pixel Pursuit</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+            background-color: #111;
+            color: #fff;
+            overflow: hidden;
+            touch-action: manipulation;
+        }
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+        #game-canvas {
+            background-color: #222;
+            border: 2px solid #444;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+        }
+        #hud {
+            position: absolute;
+            top: 10px;
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            padding: 0 20px;
+            box-sizing: border-box;
+        }
+        #controls {
+            position: absolute;
+            bottom: 20px;
+            display: flex;
+            gap: 10px;
+        }
+        .control-btn {
+            width: 50px;
+            height: 50px;
+            background-color: #333;
+            border: 2px solid #555;
+            border-radius: 50%;
+            color: white;
+            font-size: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+        #pause-btn {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            width: 40px;
+            height: 40px;
+            background-color: #333;
+            border: 2px solid #555;
+            border-radius: 5px;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.8);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+        }
+        #overlay-content {
+            background-color: #222;
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            max-width: 80%;
+        }
+        .btn {
+            padding: 10px 20px;
+            margin: 10px;
+            background-color: #333;
+            border: 2px solid #555;
+            color: white;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+        .btn:hover {
+            background-color: #444;
+        }
+        #score-display, #time-display {
+            background-color: #333;
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-size: 16px;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="game-canvas"></canvas>
+        <div id="hud">
+            <div id="score-display">Score: 0</div>
+            <div id="time-display">Temps: 60</div>
+        </div>
+        <div id="pause-btn" tabindex="0" aria-label="Pause">⏸</div>
+        <div id="controls">
+            <div class="control-btn" id="up-btn" tabindex="0" aria-label="Haut">↑</div>
+            <div class="control-btn" id="left-btn" tabindex="0" aria-label="Gauche">←</div>
+            <div class="control-btn" id="right-btn" tabindex="0" aria-label="Droite">→</div>
+            <div class="control-btn" id="down-btn" tabindex="0" aria-label="Bas">↓</div>
+        </div>
+        <div id="overlay">
+            <div id="overlay-content">
+                <h2 id="overlay-title">Pause</h2>
+                <p id="overlay-message"></p>
+                <div id="overlay-score"></div>
+                <button id="resume-btn" class="btn">Reprendre</button>
+                <button id="restart-btn" class="btn">Rejouer</button>
+                <button id="menu-btn" class="btn">Menu</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Game state
+        const gameState = {
+            canvas: null,
+            ctx: null,
+            player: { x: 0, y: 0 },
+            grid: [],
+            pixels: [],
+            level: 1,
+            score: 0,
+            time: 60,
+            timer: null,
+            isPaused: false,
+            gameOver: false,
+            seed: Math.floor(Math.random() * 1000000),
+            gridSize: 15,
+            pixelCount: 5,
+            cellSize: 0,
+            moveDelay: 200,
+            lastMoveTime: 0,
+            touchStartX: 0,
+            touchStartY: 0,
+            highScore: localStorage.getItem('pixelPursuitHighScore') || 0
+        };
+
+        // Initialize the game
+        function init() {
+            gameState.canvas = document.getElementById('game-canvas');
+            gameState.ctx = gameState.canvas.getContext('2d');
+
+            // Set canvas size based on screen
+            const size = Math.min(window.innerWidth * 0.9, window.innerHeight * 0.8);
+            gameState.canvas.width = size;
+            gameState.canvas.height = size;
+
+            // Calculate cell size
+            gameState.cellSize = size / gameState.gridSize;
+
+            // Check for seed in URL
+            const urlParams = new URLSearchParams(window.location.search);
+            if (urlParams.has('seed')) {
+                gameState.seed = parseInt(urlParams.get('seed'));
+            }
+
+            // Generate level
+            generateLevel();
+
+            // Set up event listeners
+            setupEventListeners();
+
+            // Start game loop
+            gameLoop();
+
+            // Update HUD
+            updateHUD();
+        }
+
+        // Generate level
+        function generateLevel() {
+            // Reset game state
+            gameState.player = { x: 0, y: 0 };
+            gameState.pixels = [];
+            gameState.time = 60 - (gameState.level - 1) * 5;
+            gameState.gridSize = 15 + (gameState.level - 1) * 2;
+            gameState.pixelCount = 5 + (gameState.level - 1) * 3;
+
+            // Recalculate cell size
+            const size = Math.min(window.innerWidth * 0.9, window.innerHeight * 0.8);
+            gameState.cellSize = size / gameState.gridSize;
+
+            // Generate maze using Recursive Backtracker
+            generateMaze();
+
+            // Place pixels
+            placePixels();
+
+            // Update HUD
+            updateHUD();
+        }
+
+        // Generate maze using Recursive Backtracker
+        function generateMaze() {
+            // Initialize grid
+            gameState.grid = Array(gameState.gridSize).fill().map(() =>
+                Array(gameState.gridSize).fill().map(() => ({
+                    north: true,
+                    south: true,
+                    east: true,
+                    west: true,
+                    visited: false
+                }))
+            );
+
+            // Start from top-left corner
+            const stack = [{ x: 0, y: 0 }];
+            gameState.grid[0][0].visited = true;
+
+            while (stack.length > 0) {
+                const current = stack[stack.length - 1];
+                const neighbors = [];
+
+                // Check neighbors
+                if (current.y > 0 && !gameState.grid[current.x][current.y - 1].visited) {
+                    neighbors.push({ x: current.x, y: current.y - 1, direction: 'north' });
+                }
+                if (current.y < gameState.gridSize - 1 && !gameState.grid[current.x][current.y + 1].visited) {
+                    neighbors.push({ x: current.x, y: current.y + 1, direction: 'south' });
+                }
+                if (current.x > 0 && !gameState.grid[current.x - 1][current.y].visited) {
+                    neighbors.push({ x: current.x - 1, y: current.y, direction: 'west' });
+                }
+                if (current.x < gameState.gridSize - 1 && !gameState.grid[current.x + 1][current.y].visited) {
+                    neighbors.push({ x: current.x + 1, y: current.y, direction: 'east' });
+                }
+
+                if (neighbors.length > 0) {
+                    const next = neighbors[Math.floor(Math.random() * neighbors.length)];
+
+                    // Remove wall between current and next
+                    if (next.direction === 'north') {
+                        gameState.grid[current.x][current.y].north = false;
+                        gameState.grid[next.x][next.y].south = false;
+                    } else if (next.direction === 'south') {
+                        gameState.grid[current.x][current.y].south = false;
+                        gameState.grid[next.x][next.y].north = false;
+                    } else if (next.direction === 'west') {
+                        gameState.grid[current.x][current.y].west = false;
+                        gameState.grid[next.x][next.y].east = false;
+                    } else if (next.direction === 'east') {
+                        gameState.grid[current.x][current.y].east = false;
+                        gameState.grid[next.x][next.y].west = false;
+                    }
+
+                    gameState.grid[next.x][next.y].visited = true;
+                    stack.push(next);
+                } else {
+                    stack.pop();
+                }
+            }
+        }
+
+        // Place pixels randomly
+        function placePixels() {
+            const availableCells = [];
+
+            // Find all available cells (not walls and not start/end)
+            for (let x = 0; x < gameState.gridSize; x++) {
+                for (let y = 0; y < gameState.gridSize; y++) {
+                    if ((x !== 0 || y !== 0) && (x !== gameState.gridSize - 1 || y !== gameState.gridSize - 1)) {
+                        availableCells.push({ x, y });
+                    }
+                }
+            }
+
+            // Shuffle and pick pixelCount cells
+            for (let i = 0; i < gameState.pixelCount; i++) {
+                if (availableCells.length === 0) break;
+
+                const index = Math.floor(Math.random() * availableCells.length);
+                const cell = availableCells.splice(index, 1)[0];
+                gameState.pixels.push(cell);
+            }
+        }
+
+        // Game loop
+        function gameLoop(timestamp) {
+            if (!gameState.isPaused && !gameState.gameOver) {
+                // Update game state
+                updateGame(timestamp);
+
+                // Draw everything
+                drawGame();
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Update game state
+        function updateGame(timestamp) {
+            // Update timer
+            if (timestamp - gameState.lastMoveTime > 1000) {
+                gameState.time -= 1;
+                gameState.lastMoveTime = timestamp;
+
+                if (gameState.time <= 0) {
+                    gameOver();
+                }
+
+                updateHUD();
+            }
+        }
+
+        // Draw game
+        function drawGame() {
+            const ctx = gameState.ctx;
+            const cellSize = gameState.cellSize;
+
+            // Clear canvas
+            ctx.clearRect(0, 0, gameState.canvas.width, gameState.canvas.height);
+
+            // Draw grid
+            for (let x = 0; x < gameState.gridSize; x++) {
+                for (let y = 0; y < gameState.gridSize; y++) {
+                    const cell = gameState.grid[x][y];
+
+                    // Draw cell background
+                    ctx.fillStyle = '#333';
+                    ctx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
+
+                    // Draw walls
+                    ctx.strokeStyle = '#555';
+                    ctx.lineWidth = 2;
+
+                    if (cell.north) {
+                        ctx.beginPath();
+                        ctx.moveTo(x * cellSize, y * cellSize);
+                        ctx.lineTo((x + 1) * cellSize, y * cellSize);
+                        ctx.stroke();
+                    }
+
+                    if (cell.south) {
+                        ctx.beginPath();
+                        ctx.moveTo(x * cellSize, (y + 1) * cellSize);
+                        ctx.lineTo((x + 1) * cellSize, (y + 1) * cellSize);
+                        ctx.stroke();
+                    }
+
+                    if (cell.west) {
+                        ctx.beginPath();
+                        ctx.moveTo(x * cellSize, y * cellSize);
+                        ctx.lineTo(x * cellSize, (y + 1) * cellSize);
+                        ctx.stroke();
+                    }
+
+                    if (cell.east) {
+                        ctx.beginPath();
+                        ctx.moveTo((x + 1) * cellSize, y * cellSize);
+                        ctx.lineTo((x + 1) * cellSize, (y + 1) * cellSize);
+                        ctx.stroke();
+                    }
+                }
+            }
+
+            // Draw pixels
+            ctx.fillStyle = '#ff0';
+            for (const pixel of gameState.pixels) {
+                ctx.beginPath();
+                ctx.arc(
+                    pixel.x * cellSize + cellSize / 2,
+                    pixel.y * cellSize + cellSize / 2,
+                    cellSize / 4,
+                    0,
+                    Math.PI * 2
+                );
+                ctx.fill();
+            }
+
+            // Draw player
+            ctx.fillStyle = '#0f0';
+            ctx.beginPath();
+            ctx.arc(
+                gameState.player.x * cellSize + cellSize / 2,
+                gameState.player.y * cellSize + cellSize / 2,
+                cellSize / 3,
+                0,
+                Math.PI * 2
+            );
+            ctx.fill();
+
+            // Draw start and end points
+            ctx.fillStyle = '#0ff';
+            ctx.beginPath();
+            ctx.arc(
+                cellSize / 2,
+                cellSize / 2,
+                cellSize / 4,
+                0,
+                Math.PI * 2
+            );
+            ctx.fill();
+
+            ctx.fillStyle = '#f0f';
+            ctx.beginPath();
+            ctx.arc(
+                (gameState.gridSize - 0.5) * cellSize,
+                (gameState.gridSize - 0.5) * cellSize,
+                cellSize / 4,
+                0,
+                Math.PI * 2
+            );
+            ctx.fill();
+        }
+
+        // Update HUD
+        function updateHUD() {
+            document.getElementById('score-display').textContent = `Score: ${gameState.score}`;
+            document.getElementById('time-display').textContent = `Temps: ${gameState.time}`;
+        }
+
+        // Move player
+        function movePlayer(dx, dy) {
+            const newX = gameState.player.x + dx;
+            const newY = gameState.player.y + dy;
+
+            // Check boundaries
+            if (newX < 0 || newX >= gameState.gridSize || newY < 0 || newY >= gameState.gridSize) {
+                return;
+            }
+
+            // Check walls
+            const currentCell = gameState.grid[gameState.player.x][gameState.player.y];
+            if (dx === 1 && currentCell.east) return;
+            if (dx === -1 && currentCell.west) return;
+            if (dy === 1 && currentCell.south) return;
+            if (dy === -1 && currentCell.north) return;
+
+            // Update position
+            gameState.player.x = newX;
+            gameState.player.y = newY;
+
+            // Check for pixel collection
+            for (let i = 0; i < gameState.pixels.length; i++) {
+                if (gameState.pixels[i].x === newX && gameState.pixels[i].y === newY) {
+                    gameState.pixels.splice(i, 1);
+                    gameState.score += 100;
+                    updateHUD();
+                    break;
+                }
+            }
+
+            // Check for level completion
+            if (newX === gameState.gridSize - 1 && newY === gameState.gridSize - 1 && gameState.pixels.length === 0) {
+                levelComplete();
+            }
+        }
+
+        // Level complete
+        function levelComplete() {
+            // Calculate level score
+            const levelScore = gameState.score + gameState.time * 10 + (gameState.level - 1) * 500;
+
+            // Show overlay
+            document.getElementById('overlay-title').textContent = 'Niveau terminé!';
+            document.getElementById('overlay-message').textContent = `Score du niveau: ${levelScore}`;
+            document.getElementById('overlay-score').textContent = `Score total: ${gameState.score + levelScore}`;
+            document.getElementById('resume-btn').style.display = 'none';
+            document.getElementById('restart-btn').style.display = 'none';
+            document.getElementById('menu-btn').style.display = 'inline-block';
+            document.getElementById('overlay').style.display = 'flex';
+
+            // Update high score
+            if (gameState.score + levelScore > gameState.highScore) {
+                gameState.highScore = gameState.score + levelScore;
+                localStorage.setItem('pixelPursuitHighScore', gameState.highScore);
+            }
+
+            // Next level
+            gameState.level++;
+            gameState.score += levelScore;
+
+            // Pause game
+            gameState.isPaused = true;
+        }
+
+        // Game over
+        function gameOver() {
+            gameState.gameOver = true;
+
+            // Show overlay
+            document.getElementById('overlay-title').textContent = 'Game Over';
+            document.getElementById('overlay-message').textContent = `Score final: ${gameState.score}`;
+            document.getElementById('overlay-score').textContent = '';
+            document.getElementById('resume-btn').style.display = 'none';
+            document.getElementById('restart-btn').style.display = 'inline-block';
+            document.getElementById('menu-btn').style.display = 'inline-block';
+            document.getElementById('overlay').style.display = 'flex';
+
+            // Update high score
+            if (gameState.score > gameState.highScore) {
+                gameState.highScore = gameState.score;
+                localStorage.setItem('pixelPursuitHighScore', gameState.highScore);
+            }
+        }
+
+        // Pause game
+        function pauseGame() {
+            gameState.isPaused = true;
+            document.getElementById('overlay-title').textContent = 'Pause';
+            document.getElementById('overlay-message').textContent = '';
+            document.getElementById('overlay-score').textContent = '';
+            document.getElementById('resume-btn').style.display = 'inline-block';
+            document.getElementById('restart-btn').style.display = 'inline-block';
+            document.getElementById('menu-btn').style.display = 'inline-block';
+            document.getElementById('overlay').style.display = 'flex';
+        }
+
+        // Resume game
+        function resumeGame() {
+            gameState.isPaused = false;
+            document.getElementById('overlay').style.display = 'none';
+        }
+
+        // Restart game
+        function restartGame() {
+            gameState.level = 1;
+            gameState.score = 0;
+            gameState.gameOver = false;
+            gameState.isPaused = false;
+            generateLevel();
+            document.getElementById('overlay').style.display = 'none';
+        }
+
+        // Setup event listeners
+        function setupEventListeners() {
+            // Keyboard controls
+            document.addEventListener('keydown', (e) => {
+                if (gameState.isPaused || gameState.gameOver) {
+                    if (e.key === ' ' || e.key === 'p') resumeGame();
+                    if (e.key === 'r') restartGame();
+                    if (e.key === 'Escape') window.location.href = '/';
+                    return;
+                }
+
+                const now = performance.now();
+                if (now - gameState.lastMoveTime < gameState.moveDelay) return;
+
+                switch (e.key) {
+                    case 'ArrowUp':
+                    case 'w':
+                    case 'W':
+                        movePlayer(0, -1);
+                        gameState.lastMoveTime = now;
+                        break;
+                    case 'ArrowDown':
+                    case 's':
+                    case 'S':
+                        movePlayer(0, 1);
+                        gameState.lastMoveTime = now;
+                        break;
+                    case 'ArrowLeft':
+                    case 'a':
+                    case 'A':
+                        movePlayer(-1, 0);
+                        gameState.lastMoveTime = now;
+                        break;
+                    case 'ArrowRight':
+                    case 'd':
+                    case 'D':
+                        movePlayer(1, 0);
+                        gameState.lastMoveTime = now;
+                        break;
+                    case ' ':
+                    case 'p':
+                    case 'P':
+                        pauseGame();
+                        break;
+                    case 'Escape':
+                        window.location.href = '/';
+                        break;
+                }
+            });
+
+            // Touch controls
+            document.getElementById('up-btn').addEventListener('click', () => movePlayer(0, -1));
+            document.getElementById('down-btn').addEventListener('click', () => movePlayer(0, 1));
+            document.getElementById('left-btn').addEventListener('click', () => movePlayer(-1, 0));
+            document.getElementById('right-btn').addEventListener('click', () => movePlayer(1, 0));
+
+            // Touch swipe controls
+            gameState.canvas.addEventListener('touchstart', (e) => {
+                gameState.touchStartX = e.touches[0].clientX;
+                gameState.touchStartY = e.touches[0].clientY;
+            });
+
+            gameState.canvas.addEventListener('touchend', (e) => {
+                if (gameState.isPaused || gameState.gameOver) return;
+
+                const touchEndX = e.changedTouches[0].clientX;
+                const touchEndY = e.changedTouches[0].clientY;
+
+                const diffX = touchEndX - gameState.touchStartX;
+                const diffY = touchEndY - gameState.touchStartY;
+
+                if (Math.abs(diffX) > Math.abs(diffY)) {
+                    // Horizontal swipe
+                    if (diffX > 0) movePlayer(1, 0); // Right
+                    else movePlayer(-1, 0); // Left
+                } else {
+                    // Vertical swipe
+                    if (diffY > 0) movePlayer(0, 1); // Down
+                    else movePlayer(0, -1); // Up
+                }
+            });
+
+            // Pause button
+            document.getElementById('pause-btn').addEventListener('click', pauseGame);
+
+            // Overlay buttons
+            document.getElementById('resume-btn').addEventListener('click', resumeGame);
+            document.getElementById('restart-btn').addEventListener('click', restartGame);
+            document.getElementById('menu-btn').addEventListener('click', () => {
+                window.location.href = '/';
+            });
+
+            // Window resize
+            window.addEventListener('resize', () => {
+                const size = Math.min(window.innerWidth * 0.9, window.innerHeight * 0.8);
+                gameState.canvas.width = size;
+                gameState.canvas.height = size;
+                gameState.cellSize = size / gameState.gridSize;
+            });
+        }
+
+        // Start the game
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
+

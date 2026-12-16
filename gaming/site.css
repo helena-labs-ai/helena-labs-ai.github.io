@@ -1,0 +1,209 @@
+:root {
+  --c-bg: #0a0a0a;
+  --c-primary: #00ffcc;
+  --c-secondary: #ff00ff;
+  --c-accent: #ffcc00;
+  --c-text: #e0e0e0;
+  --c-muted: #777777;
+  --c-error: #ff3333;
+  --c-success: #33ff33;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 16px;
+}
+
+body {
+  background: var(--c-bg);
+  color: var(--c-text);
+  font-family: "Courier New", monospace;
+  line-height: 1.5;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.site-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem;
+  background: var(--c-bg);
+  position: relative;
+}
+
+.logo {
+  font-family: "Press Start 2P", "Courier New", monospace;
+  text-transform: uppercase;
+  font-size: 1.2rem;
+}
+
+.logo a {
+  color: var(--c-primary);
+  text-decoration: none;
+}
+
+.nav-toggle {
+  background: none;
+  border: none;
+  color: var(--c-primary);
+  font-size: 1.5rem;
+  cursor: pointer;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.5rem;
+}
+
+.nav-main {
+  display: flex;
+  flex-direction: column;
+  background: var(--c-bg);
+  position: fixed;
+  top: 0;
+  right: -100%;
+  width: 80%;
+  height: 100vh;
+  transition: right 0.3s;
+  padding-top: 4rem;
+}
+
+.nav-main.open {
+  right: 0;
+}
+
+.nav-link {
+  display: block;
+  padding: 0.75rem 1rem;
+  color: var(--c-primary);
+  text-decoration: none;
+  font-family: "Press Start 2P", "Courier New", monospace;
+  text-transform: uppercase;
+  font-size: 0.8rem;
+  min-height: 44px;
+}
+
+.nav-link:hover,
+.nav-link:focus-visible {
+  color: var(--c-secondary);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.page {
+  flex: 1;
+  padding: 1rem;
+}
+
+.page-title {
+  font-family: "Press Start 2P", "Courier New", monospace;
+  text-transform: uppercase;
+  font-size: 1.5rem;
+  margin-bottom: 1.5rem;
+  text-align: center;
+  color: var(--c-primary);
+}
+
+.game-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.game-card {
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 4px;
+  padding: 1rem;
+  text-align: center;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.game-card:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 2px;
+}
+
+.game-card img {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 0.5rem;
+}
+
+.game-title {
+  font-family: "Press Start 2P", "Courier New", monospace;
+  text-transform: uppercase;
+  font-size: 1rem;
+  margin: 0.25rem 0;
+  color: var(--c-text);
+}
+
+.game-genre {
+  font-size: 0.8rem;
+  color: var(--c-muted);
+  margin-bottom: 0.5rem;
+}
+
+.game-link {
+  display: inline-block;
+  margin-top: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: var(--c-primary);
+  color: var(--c-bg);
+  text-decoration: none;
+  border-radius: 4px;
+  font-family: "Press Start 2P", "Courier New", monospace;
+  text-transform: uppercase;
+  font-size: 0.8rem;
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.game-link:hover,
+.game-link:focus-visible {
+  background: var(--c-secondary);
+}
+
+.site-footer {
+  padding: 1rem;
+  text-align: center;
+  color: var(--c-muted);
+  font-size: 0.8rem;
+}
+
+:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 2px;
+}
+
+@media (min-width: 768px) {
+  .nav-main {
+    position: static;
+    flex-direction: row;
+    justify-content: flex-end;
+    width: auto;
+    height: auto;
+    right: 0;
+    padding-top: 0;
+  }
+
+  .nav-toggle {
+    display: none;
+  }
+
+  .game-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .game-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}

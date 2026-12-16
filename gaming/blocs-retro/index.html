@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Blocs Rétro - Helena Gaming</title>
+  <link rel="stylesheet" href="../site.css">
+  <style>
+    :root {
+      --bg-color: #0b0b14;
+      --card-bg: #161626;
+      --accent-color: #00ffcc;
+      --accent-secondary: #ff007f;
+      --text-color: #e0e0ff;
+      --panel-bg: rgba(0, 0, 0, 0.5);
+    }
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-color);
+      color: var(--text-color);
+      font-family: 'Courier New', Courier, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+    }
+    header {
+      width: 100%;
+      padding: 15px 0;
+      text-align: center;
+      background: #05050a;
+      border-bottom: 2px solid var(--accent-color);
+    }
+    nav {
+      margin: 10px 0;
+    }
+    nav a {
+      color: var(--accent-color);
+      text-decoration: none;
+      margin: 0 10px;
+      font-weight: bold;
+    }
+    nav a:hover {
+      text-decoration: underline;
+    }
+    main {
+      max-width: 800px;
+      width: 90%;
+      margin: 20px auto;
+      background: var(--card-bg);
+      border: 2px solid var(--accent-color);
+      box-shadow: 0 0 15px rgba(0, 255, 204, 0.2);
+      border-radius: 8px;
+      padding: 20px;
+      box-sizing: border-box;
+    }
+    h1 {
+      color: var(--accent-color);
+      text-align: center;
+      margin-top: 0;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      text-shadow: 0 0 8px var(--accent-color);
+    }
+    .game-desc {
+      line-height: 1.6;
+      margin-bottom: 20px;
+      background: var(--panel-bg);
+      padding: 15px;
+      border-left: 4px solid var(--accent-color);
+      border-radius: 4px;
+    }
+    .controls-container {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 15px;
+      margin-bottom: 25px;
+    }
+    @media (max-width: 600px) {
+      .controls-container {
+        grid-template-columns: 1fr;
+      }
+    }
+    .control-box {
+      background: var(--panel-bg);
+      padding: 15px;
+      border-left: 4px solid var(--accent-secondary);
+      border-radius: 4px;
+    }
+    .control-box h3 {
+      margin-top: 0;
+      color: var(--accent-secondary);
+    }
+    .btn-jouer {
+      display: block;
+      width: 220px;
+      margin: 20px auto;
+      padding: 15px 25px;
+      background: var(--accent-color);
+      color: #000;
+      font-weight: bold;
+      font-size: 1.3rem;
+      text-align: center;
+      text-decoration: none;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      box-shadow: 0 0 12px var(--accent-color);
+      transition: transform 0.1s, background-color 0.2s;
+    }
+    .btn-jouer:hover {
+      transform: scale(1.05);
+      background: #00cca3;
+    }
+    .game-section {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin-top: 30px;
+      padding-top: 20px;
+      border-top: 1px dashed var(--accent-color);
+    }
+    .game-stats {
+      display: flex;
+      justify-content: space-between;
+      width: 240px;
+      margin-bottom: 10px;
+      font-weight: bold;
+      color: var(--accent-color);
+    }
+    canvas#tetris-canvas {
+      background: #000;
+      border: 3px solid var(--accent-color);
+      box-shadow: 0 0 20px rgba(0, 255, 204, 0.3);
+      display: block;
+    }
+    .touch-controls {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 15px;
+      width: 240px;
+    }
+    .touch-btn {
+      background: #22223a;
+      color: var(--accent-color);
+      border: 2px solid var(--accent-color);
+      padding: 15px 0;
+      font-size: 1.2rem;
+      font-weight: bold;
+      border-radius: 6px;
+      user-select: none;
+      touch-action: manipulation;
+      cursor: pointer;
+      text-align: center;
+    }
+    .touch-btn:active {
+      background: var(--accent-color);
+      color: #000;
+    }
+    .touch-btn.wide {
+      grid-column: span 3;
+      background: #3a223a;
+      border-color: var(--accent-secondary);
+      color: var(--accent-secondary);
+    }
+    .touch-btn.wide:active {
+      background: var(--accent-secondary);
+      color: #000;
+    }
+    footer {
+      width: 100%;
+      text-align: center;
+      padding: 20px 0;
+      margin-top: auto;
+      font-size: 0.9rem;
+      color: #888;
+    }
+  </style>
+</head>
+<body>
+
+  <header role="banner">
+    <h1>Helena Gaming</h1>
+    <nav role="navigation" aria-label="Menu principal">
+      <a href="../../gaming.html">← Helena Gaming</a>
+      
+      
+    </nav>
+  </header>
+
+  <main>
+    <h1>Blocs Rétro</h1>
+
+    <div class="game-desc">
+      <p>Retrouvez l'expérience du jeu d'empilement de blocs classique dans une version rétro HTML/JS fluide et réactive, développée par Helena Gaming. Complétez des lignes horizontales pour les faire disparaître et marquer un maximum de points.</p>
+    </div>
+
+    <div class="controls-container">
+      <div class="control-box">
+        <h3>Commandes Clavier</h3>
+        <ul>
+          <li><strong>Gaucher / Droite :</strong> Flèches Gauche / Droite</li>
+          <li><strong>Rotation :</strong> Flèche Haut</li>
+          <li><strong>Accélérer :</strong> Flèche Bas</li>
+          <li><strong>Chute instantanée :</strong> Barre d'Espace</li>
+        </ul>
+      </div>
+      <div class="control-box">
+        <h3>Commandes Tactiles</h3>
+        <p>Contrôles tactiles ergonomiques jouables au pouce en bas de l'écran : boutons de déplacement (◄, ►), rotation (↻), descente rapide (▼) et chute instantanée (⏬).</p>
+      </div>
+    </div>
+
+    <a href="#game-area" id="play-btn" class="btn-jouer">JOUER</a>
+
+    <div id="game-area" class="game-section">
+      <div class="game-stats">
+        <span>SCORE: <span id="score">0</span></span>
+        <span>LIGNES: <span id="lines">0</span></span>
+      </div>
+
+      <!-- Canvas du jeu -->
+      <canvas id="tetris-canvas" width="240" height="400" aria-label="Zone de jeu Blocs Rétro"></canvas>
+
+      <div class="touch-controls">
+        <button class="touch-btn" id="btn-left">◄</button>
+        <button class="touch-btn" id="btn-rotate">↻</button>
+        <button class="touch-btn" id="btn-right">►</button>
+        <button class="touch-btn" id="btn-down">▼</button>
+        <button class="touch-btn wide" id="btn-drop">⏬ CHUTE</button>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <p>&copy; 2026 Helena Gaming - Éditeur de jeux rétro HTML/JS</p>
+  </footer>
+
+  <script>
+    const canvas = document.getElementById('tetris-canvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const linesEl = document.getElementById('lines');
+
+    const COLS = 10;
+    const ROWS = 20;
+    const BLOCK_SIZE = 24;
+
+    ctx.scale(BLOCK_SIZE, BLOCK_SIZE);
+
+    const SHAPES = [
+      [],
+      [[1, 1, 1, 1]], // I
+      [[1, 0, 0], [1, 1, 1]], // J
+      [[0, 0, 1], [1, 1, 1]], // L
+      [[1, 1], [1, 1]], // O
+      [[0, 1, 1], [1, 1, 0]], // S
+      [[0, 1, 0], [1, 1, 1]], // T
+      [[1, 1, 0], [0, 1, 1]]  // Z
+    ];
+
+    const COLORS = [
+      null,
+      '#00ffff', // I
+      '#0000ff', // J
+      '#ff7f00', // L
+      '#ffff00', // O
+      '#00ff00', // S
+      '#800080', // T
+      '#ff0000'  // Z
+    ];
+
+    function createMatrix(w, h) {
+      const matrix = [];
+      while (h--) {
+        matrix.push(new Array(w).fill(0));
+      }
+      return matrix;
+    }
+
+    const arena = createMatrix(COLS, ROWS);
+
+    const player = {
+      pos: {x: 0, y: 0},
+      matrix: null,
+      score: 0,
+      lines: 0
+    };
+
+    let dropCounter = 0;
+    let dropInterval = 1000;
+    let lastTime = 0;
+    let gameRunning = false;
+
+    function collide(arena, player) {
+      const [m, o] = [player.matrix, player.pos];
+      for (let y = 0; y < m.length; ++y) {
+        for (let x = 0; x < m[y].length; ++x) {
+          if (m[y][x] !== 0 &&
+             (arena[y + o.y] && arena[y + o.y][x + o.x]) !== 0) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function merge(arena, player) {
+      player.matrix.forEach((row, y) => {
+        row.forEach((value, x) => {
+          if (value !== 0) {
+            arena[y + player.pos.y][x + player.pos.x] = value;
+          }
+        });
+      });
+    }
+
+    function rotate(matrix) {
+      for (let y = 0; y < matrix.length; ++y) {
+        for (let x = 0; x < y; ++x) {
+          [matrix[x][y], matrix[y][x]] = [matrix[y][x], matrix[x][y]];
+        }
+      }
+      matrix.forEach(row => row.reverse());
+    }
+
+    function playerRotate() {
+      const pos = player.pos.x;
+      let offset = 1;
+      rotate(player.matrix);
+      while (collide(arena, player)) {
+        player.pos.x += offset;
+        offset = -(offset + (offset > 0 ? 1 : -1));
+        if (offset > player.matrix[0].length) {
+          rotate(player.matrix);
+          rotate(player.matrix);
+          rotate(player.matrix);
+          player.pos.x = pos;
+          return;
+        }
+      }
+    }
+
+    function playerMove(dir) {
+      player.pos.x += dir;
+      if (collide(arena, player)) {
+        player.pos.x -= dir;
+      }
+    }
+
+    function playerReset() {
+      const pieces = '1234567';
+      const type = pieces[Math.floor(Math.random() * pieces.length)];
+      player.matrix = SHAPES[type];
+      player.pos.y = 0;
+      player.pos.x = Math.floor(COLS / 2) - Math.floor(player.matrix[0].length / 2);
+
+      if (collide(arena, player)) {
+        arena.forEach(row => row.fill(0));
+        player.score = 0;
+        player.lines = 0;
+        updateScore();
+      }
+    }
+
+    function playerDrop() {
+      player.pos.y++;
+      if (collide(arena, player)) {
+        player.pos.y--;
+        merge(arena, player);
+        arenaSweep();
+        playerReset();
+      }
+      dropCounter = 0;
+    }
+
+    function playerHardDrop() {
+      while (!collide(arena, player)) {
+        player.pos.y++;
+      }
+      player.pos.y--;
+      merge(arena, player);
+      arenaSweep();
+      playerReset();
+      dropCounter = 0;
+    }
+
+    function arenaSweep() {
+      let rowCount = 1;
+      outer: for (let y = arena.length - 1; y >= 0; --y) {
+        for (let x = 0; x < arena[y].length; ++x) {
+          if (arena[y][x] === 0) {
+            continue outer;
+          }
+        }
+        const row = arena.splice(y, 1)[0].fill(0);
+        arena.unshift(row);
+        ++y;
+
+        player.score += rowCount * 100;
+        player.lines += 1;
+        rowCount *= 2;
+      }
+      updateScore();
+    }
+
+    function updateScore() {
+      scoreEl.innerText = player.score;
+      linesEl.innerText = player.lines;
+    }
+
+    function drawMatrix(matrix, offset) {
+      matrix.forEach((row, y) => {
+        row.forEach((value, x) => {
+          if (value !== 0) {
+            ctx.fillStyle = COLORS[value];
+            ctx.fillRect(x + offset.x, y + offset.y, 1, 1);
+            ctx.lineWidth = 0.05;
+            ctx.strokeStyle = '#000';
+            ctx.strokeRect(x + offset.x, y + offset.y, 1, 1);
+          }
+        });
+      });
+    }
+
+    function draw() {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      drawMatrix(arena, {x: 0, y: 0});
+      if (player.matrix) {
+        drawMatrix(player.matrix, player.pos);
+      }
+    }
+
+    function update(time = 0) {
+      if (!gameRunning) return;
+      const deltaTime = time - lastTime;
+      lastTime = time;
+
+      dropCounter += deltaTime;
+      if (dropCounter > dropInterval) {
+        playerDrop();
+      }
+
+      draw();
+      requestAnimationFrame(update);
+    }
+
+    function startGame() {
+      if (!gameRunning) {
+        gameRunning = true;
+        arena.forEach(row => row.fill(0));
+        player.score = 0;
+        player.lines = 0;
+        updateScore();
+        playerReset();
+        lastTime = performance.now();
+        update();
+      }
+    }
+
+    document.getElementById('play-btn').addEventListener('click', (e) => {
+      startGame();
+    });
+
+    document.addEventListener('keydown', event => {
+      if (!gameRunning) return;
+      if (event.key === 'ArrowLeft') {
+        playerMove(-1);
+      } else if (event.key === 'ArrowRight') {
+        playerMove(1);
+      } else if (event.key === 'ArrowDown') {
+        playerDrop();
+      } else if (event.key === 'ArrowUp') {
+        playerRotate();
+      } else if (event.key === ' ') {
+        event.preventDefault();
+        playerHardDrop();
+      }
+    });
+
+    // Événements tactiles
+    document.getElementById('btn-left').addEventListener('click', () => { if(gameRunning) playerMove(-1); });
+    document.getElementById('btn-right').addEventListener('click', () => { if(gameRunning) playerMove(1); });
+    document.getElementById('btn-rotate').addEventListener('click', () => { if(gameRunning) playerRotate(); });
+    document.getElementById('btn-down').addEventListener('click', () => { if(gameRunning) playerDrop(); });
+    document.getElementById('btn-drop').addEventListener('click', () => { if(gameRunning) playerHardDrop(); });
+
+    // Premier dessin initial
+    draw();
+  </script>
+
+</body>
+</html>
+

@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Serpent Rétro</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; padding: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; min-height: 100vh; background: #222; overflow-x: hidden; touch-action: none; font-family: monospace; }
+        #game-container { position: relative; width: 100vw; height: 100vh; max-width: 600px; max-height: 600px; display: flex; justify-content: center; align-items: center; }
+        canvas { background: #111; display: block; width: 100%; height: 100%; border: 2px solid #444; }
+        #game-over { position: absolute; color: white; text-align: center; display: none; background: rgba(0, 0, 0, 0.85); padding: 20px; border-radius: 8px; border: 1px solid #666; }
+        #game-over h1 { margin: 0 0 10px 0; color: #F44336; }
+        #game-over p { margin: 5px 0 15px 0; font-size: 1.2em; }
+        #restart { padding: 10px 20px; font-size: 1em; font-family: monospace; background: #4CAF50; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        #restart:active { background: #45a049; }
+        #score { position: absolute; top: 12px; left: 12px; color: white; background: rgba(0,0,0,0.6); padding: 4px 8px; border-radius: 4px; font-size: 14px; pointer-events: none; }
+        #pause-indicator { position: absolute; color: #FFEB3B; font-size: 2em; display: none; pointer-events: none; font-weight: bold; }
+
+        .site-header {
+            width: 100%;
+            background: #111;
+            padding: 1rem;
+            border-bottom: 2px solid #444;
+        }
+        .logo-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 1rem;
+        }
+        .site-title {
+            color: #4CAF50;
+            margin: 0;
+            font-size: 1.5rem;
+        }
+        .site-nav {
+            width: 100%;
+            overflow-x: auto;
+        }
+        .nav-list {
+            display: flex;
+            justify-content: center;
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+        .nav-item {
+            margin: 0 0.5rem;
+        }
+        .nav-link {
+            color: #8BC34A;
+            text-decoration: none;
+            padding: 0.5rem;
+        }
+        .nav-link:hover, .nav-link:focus {
+            color: #4CAF50;
+        }
+
+        .footer {
+            background: #111;
+            color: #888;
+            padding: 1rem;
+            text-align: center;
+            width: 100%;
+            border-top: 2px solid #444;
+        }
+        .footer-content {
+            max-width: 600px;
+            margin: 0 auto;
+        }
+        .footer-link {
+            color: #8BC34A;
+            margin: 0 0.5rem;
+            text-decoration: none;
+        }
+        .footer-link:hover {
+            color: #4CAF50;
+        }
+    </style>
+</head>
+<body>
+    <header class="site-header" role="banner">
+        <div class="logo-container">
+            <h1 class="site-title">Helena gaming</h1>
+        </div>
+
+        <nav class="site-nav" role="navigation" aria-label="Navigation principale">
+            <ul class="nav-list">
+                <li class="nav-item"><a href="../../gaming.html" class="nav-link" tabindex="0">Accueil</a></li>
+                
+                
+            </ul>
+        </nav>
+    </header>
+
+    <div id="game-container">
+        <canvas id="game"></canvas>
+        <div id="score">Score: 0 | High: 0 | Niv: 1</div>
+        <div id="pause-indicator">PAUSE</div>
+        <div id="game-over">
+            <h1>GAME OVER</h1>
+            <p id="final-score">Score: 0</p>
+            <button id="restart">REJOUER</button>
+        </div>
+    </div>
+
+    <footer id="footer" class="footer" role="navigation" aria-label="Pied de page">
+        <div class="footer-content">
+            <p class="footer-text">© 2026 Helena Gaming. Tous droits réservés.</p>
+            <nav class="footer-links">
+                <a href="../../gaming.html" class="footer-link" aria-label="Mentions légales">Mentions légales</a>
+                <a href="../../gaming.html" class="footer-link" aria-label="Politique de confidentialité">Confidentialité</a>
+                <a href="../../gaming.html" class="footer-link" aria-label="Contact">Contact</a>
+            </nav>
+        </div>
+    </footer>
+
+    <script>
+        window.__state = {
+            serpent: [],
+            pomme: {},
+            bonus: null,
+            score: 0,
+            highScore: 0,
+            gameOver: false,
+            paused: false,
+            niveau: 1
+        };
+
+        const canvas = document.getElementById('game');
+        const ctx = canvas.getContext('2d');
+        const gameOverScreen = document.getElementById('game-over');
+        const finalScore = document.getElementById('final-score');
+        const restartBtn = document.getElementById('restart');
+        const scoreDisplay = document.getElementById('score');
+        const pauseIndicator = document.getElementById('pause-indicator');
+
+        let gridSize = 15;
+        let cellSize = 0;
+        let direction = { x: 1, y: 0 };
+        let nextDirection = { x: 1, y: 0 };
+        let lastUpdate = 0;
+        let speed = 200;
+
+        let touchStartX = 0;
+        let touchStartY = 0;
+        let lastTapTime = 0;
+
+        function resizeCanvas() {
+            const container = document.getElementById('game-container');
+            const size = Math.min(container.clientWidth, container.clientHeight);
+            canvas.width = size;
+            canvas.height = size;
+            cellSize = size / gridSize;
+        }
+
+        function meulerEmplacementLibre() {
+            let pos;
+            let collision;
+            do {
+                collision = false;
+                pos = {
+                    x: Math.floor(Math.random() * gridSize),
+                    y: Math.floor(Math.random() * gridSize)
+                };
+                for (let seg of window.__state.serpent) {
+                    if (seg.x === pos.x && seg.y === pos.y) {
+                        collision = true;
+                        break;
+                    }
+                }
+            } while (collision);
+            return pos;
+        }
+
+        function genererPomme() {
+            window.__state.pomme = meulerEmplacementLibre();
+        }
+
+        function verifierBonus() {
+            if (window.__state.bonus) {
+                window.__state.bonus.tempsRestant--;
+                if (window.__state.bonus.tempsRestant <= 0) {
+                    window.__state.bonus = null;
+                }
+            } else if (Math.random() < 0.05 && window.__state.serpent.length > 3) {
+                const pos = meulerEmplacementLibre();
+                if (pos.x !== window.__state.pomme.x || pos.y !== window.__state.pomme.y) {
+                    window.__state.bonus = { x: pos.x, y: pos.y, tempsRestant: 30 };
+                }
+            }
+        }
+
+        function initialiserJeu() {
+            window.__state.highScore = parseInt(localStorage.getItem('serpentHighScore') || '0', 10);
+            window.__state.niveau = 1;
+            gridSize = 15;
+            resizeCanvas();
+
+            const startX = Math.floor(gridSize / 2);
+            const startY = Math.floor(gridSize / 2);
+            window.__state.serpent = [
+                { x: startX, y: startY },
+                { x: startX - 1, y: startY },
+                { x: startX - 2, y: startY }
+            ];
+
+            direction = { x: 1, y: 0 };
+            nextDirection = { x: 1, y: 0 };
+            window.__state.score = 0;
+            window.__state.bonus = null;
+            window.__state.gameOver = false;
+            window.__state.paused = false;
+            speed = 200;
+
+            genererPomme();
+            gameOverScreen.style.display = 'none';
+            pauseIndicator.style.display = 'none';
+        }
+
+        function changerNiveau(nouveauNiveau) {
+            window.__state.niveau = nouveauNiveau;
+            if (nouveauNiveau === 2) {
+                gridSize = 20;
+                speed = 130;
+            }
+            resizeCanvas();
+        }
+
+        function meulerSon(type) {
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const audioCtx = new AudioCtx();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                if (type === 'manger') {
+                    osc.frequency.setValueAtTime(523.25, audioCtx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.1);
+                    gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                    gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.1);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.1);
+                } else if (type === 'mort') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(220, audioCtx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.3);
+                    gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                    gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.3);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.3);
+                } else if (type === 'bonus') {
+                    osc.frequency.setValueAtTime(659.25, audioCtx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(1318.51, audioCtx.currentTime + 0.15);
+                    gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                    gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.15);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.15);
+                }
+            } catch (e) {}
+        }
+
+        function genererSon(type) {
+            meulerSon(type);
+        }
+
+        function sauvegarderScore() {
+            if (window.__state.score > window.__state.highScore) {
+                window.__state.highScore = window.__state.score;
+                localStorage.setItem('serpentHighScore', window.__state.highScore);
+            }
+        }
+
+        function mettreAJourJeu() {
+            let nextX = window.__state.serpent[0].x + nextDirection.x;
+            let nextY = window.__state.serpent[0].y + nextDirection.y;
+
+            if (window.__state.niveau === 1) {
+                if (nextX < 0 || nextX >= gridSize || nextY < 0 || nextY >= gridSize) {
+                    window.__state.gameOver = true;
+                    genererSon('mort');
+                    sauvegarderScore();
+                    return;
+                }
+            } else {
+                nextX = (nextX + gridSize) % gridSize;
+                nextY = (nextY + gridSize) % gridSize;
+            }
+
+            let head = { x: nextX, y: nextY };
+
+            for (let segment of window.__state.serpent) {
+                if (segment.x === head.x && segment.y === head.y) {
+                    window.__state.gameOver = true;
+                    genererSon('mort');
+                    sauvegarderScore();
+                    return;
+                }
+            }
+
+            window.__state.serpent.unshift(head);
+
+            if (head.x === window.__state.pomme.x && head.y === window.__state.pomme.y) {
+                window.__state.score += 10;
+                genererSon('manger');
+                genererPomme();
+                if (window.__state.score >= 50 && window.__state.niveau === 1) {
+                    changerNiveau(2);
+                }
+            } else if (window.__state.bonus && head.x === window.__state.bonus.x && head.y === window.__state.bonus.y) {
+                window.__state.score += 25;
+                genererSon('bonus');
+                window.__state.bonus = null;
+            } else {
+                window.__state.serpent.pop();
+            }
+
+            verifierBonus();
+            direction = { ...nextDirection };
+        }
+
+        function avancerSerpent() {
+            mettreAJourJeu();
+        }
+
+        function dessinerJeu() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            ctx.strokeStyle = '#222';
+            ctx.lineWidth = 1;
+            for (let i = 0; i <= gridSize; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * cellSize, 0);
+                ctx.lineTo(i * cellSize, canvas.height);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(0, i * cellSize);
+                ctx.lineTo(canvas.width, i * cellSize);
+                ctx.stroke();
+            }
+
+            if (window.__state.pomme && window.__state.pomme.x !== undefined) {
+                ctx.fillStyle = '#F44336';
+                ctx.beginPath();
+                ctx.arc(
+                    window.__state.pomme.x * cellSize + cellSize / 2,
+                    window.__state.pomme.y * cellSize + cellSize / 2,
+                    cellSize / 2.5,
+                    0,
+                    Math.PI * 2
+                );
+                ctx.fill();
+            }
+
+            if (window.__state.bonus) {
+                ctx.fillStyle = '#FFD700';
+                ctx.beginPath();
+                ctx.arc(
+                    window.__state.bonus.x * cellSize + cellSize / 2,
+                    window.__state.bonus.y * cellSize + cellSize / 2,
+                    cellSize / 2.8,
+                    0,
+                    Math.PI * 2
+                );
+                ctx.fill();
+            }
+
+            window.__state.serpent.forEach((seg, index) => {
+                ctx.fillStyle = index === 0 ? '#8BC34A' : '#4CAF50';
+                ctx.fillRect(
+                    seg.x * cellSize + 1,
+                    seg.y * cellSize + 1,
+                    cellSize - 2,
+                    cellSize - 2
+                );
+            });
+        }
+
+        function gererInput(e) {
+            if (e.key === ' ' || e.key === 'p' || e.key === 'P') {
+                window.__state.paused = !window.__state.paused;
+                pauseIndicator.style.display = window.__state.paused ? 'block' : 'none';
+                return;
+            }
+
+            if (e.key === 'Enter') {
+                if (window.__state.gameOver) {
+                    initialiserJeu();
+                }
+                return;
+            }
+
+            const keyMap = {
+                'ArrowUp': { x: 0, y: -1 }, 'w': { x: 0, y: -1 }, 'W': { x: 0, y: -1 }, 'z': { x: 0, y: -1 }, 'Z': { x: 0, y: -1 },
+                'ArrowDown': { x: 0, y: 1 }, 's': { x: 0, y: 1 }, 'S': { x: 0, y: 1 },
+                'ArrowLeft': { x: -1, y: 0 }, 'a': { x: -1, y: 0 }, 'A': { x: -1, y: 0 }, 'q': { x: -1, y: 0 }, 'Q': { x: -1, y: 0 },
+                'ArrowRight': { x: 1, y: 0 }, 'd': { x: 1, y: 0 }, 'D': { x: 1, y: 0 }
+            };
+
+            if (keyMap[e.key]) {
+                const newDir = keyMap[e.key];
+                if (!(newDir.x === -direction.x && newDir.y === -direction.y)) {
+                    nextDirection = newDir;
+                }
+            }
+        }
+
+        function gererTap(clientX, clientY) {
+            const rect = canvas.getBoundingClientRect();
+            const x = clientX - rect.left;
+            const y = clientY - rect.top;
+            const w = rect.width;
+
+            let newDir;
+            if (y < x && y < w - x) newDir = { x: 0, y: -1 };
+            else if (y > x && y > w - x) newDir = { x: 0, y: 1 };
+            else if (x < y && x < w - y) newDir = { x: -1, y: 0 };
+            else newDir = { x: 1, y: 0 };
+
+            if (!(newDir.x === -direction.x && newDir.y === -direction.y)) {
+                nextDirection = newDir;
+            }
+        }
+
+        function gererSwipe(dx, dy) {
+            let newDir;
+            if (Math.abs(dx) > Math.abs(dy)) {
+                newDir = dx > 0 ? { x: 1, y: 0 } : { x: -1, y: 0 };
+            } else {
+                newDir = dy > 0 ? { x: 0, y: 1 } : { x: 0, y: -1 };
+            }
+
+            if (!(newDir.x === -direction.x && newDir.y === -direction.y)) {
+                nextDirection = newDir;
+            }
+        }
+
+        function boucleJeu(timestamp) {
+            if (window.__state.gameOver) {
+                finalScore.textContent = `Score: ${window.__state.score}`;
+                gameOverScreen.style.display = 'block';
+                scoreDisplay.textContent = `Score: ${window.__state.score} | High: ${window.__state.highScore} | Niv: ${window.__state.niveau}`;
+                requestAnimationFrame(boucleJeu);
+                return;
+            }
+
+            if (!window.__state.paused && timestamp - lastUpdate > speed) {
+                avancerSerpent();
+                lastUpdate = timestamp;
+            }
+
+            dessinerJeu();
+            scoreDisplay.textContent = `Score: ${window.__state.score} | High: ${window.__state.highScore} | Niv: ${window.__state.niveau}`;
+            requestAnimationFrame(boucleJeu);
+        }
+
+        canvas.addEventListener('touchstart', (e) => {
+            const now = Date.now();
+            if (now - lastTapTime < 300) {
+                window.__state.paused = !window.__state.paused;
+                pauseIndicator.style.display = window.__state.paused ? 'block' : 'none';
+                lastTapTime = 0;
+                return;
+            }
+            lastTapTime = now;
+
+            const touch = e.touches[0];
+            touchStartX = touch.clientX;
+            touchStartY = touch.clientY;
+        }, { passive: true });
+
+        canvas.addEventListener('touchend', (e) => {
+            if (!e.changedTouches || e.changedTouches.length === 0) return;
+            const touch = e.changedTouches[0];
+            const dx = touch.clientX - touchStartX;
+            const dy = touch.clientY - touchStartY;
+
+            if (Math.hypot(dx, dy) > 25) {
+                gererSwipe(dx, dy);
+            } else {
+                gererTap(touch.clientX, touch.clientY);
+            }
+        }, { passive: true });
+
+        canvas.addEventListener('mousedown', (e) => {
+            gererTap(e.clientX, e.clientY);
+        });
+
+        window.addEventListener('keydown', gererInput);
+        restartBtn.addEventListener('click', initialiserJeu);
+        window.addEventListener('resize', resizeCanvas);
+
+        initialiserJeu();
+        requestAnimationFrame(boucleJeu);
+    </script>
+</body>
+</html>
+

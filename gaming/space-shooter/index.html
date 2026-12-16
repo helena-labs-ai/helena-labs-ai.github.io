@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Space Shooter</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<style>
+html,body{margin:0;padding:0;background:#000;overflow:hidden;touch-action:none;height:100%;font-family:Arial,sans-serif}
+#wrap{position:relative;width:100%;height:100%;display:flex;justify-content:center;align-items:center}
+#gameCanvas{display:block;background:#050814;box-shadow:0 0 20px #0af}
+#startScreen{position:absolute;inset:0;background:rgba(0,0,0,.82);display:flex;flex-direction:column;justify-content:center;align-items:center;color:#fff;text-align:center}
+#startScreen h1{margin:0 0 10px;font-size:42px;color:#7df} #msg{margin:0 0 18px;font-size:18px;min-height:24px;color:#ddd}
+#startButton{padding:14px 30px;font-size:20px;background:#1a73e8;color:#fff;border:none;border-radius:6px;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="startScreen"><h1>Space Shooter</h1><p id="msg">Détruis les vagues ennemies</p><button id="startButton">JOUER</button></div>
+  <canvas id="gameCanvas" width="480" height="640"></canvas>
+</div>
+<script>
+var canvas=document.getElementById('gameCanvas'), ctx=canvas.getContext('2d');
+var startScreen=document.getElementById('startScreen'), startButton=document.getElementById('startButton'), msg=document.getElementById('msg');
+var W=480,H=640;
+var Game={state:'waiting',score:0,lives:3,level:1,bullets:[],enemies:[],ship:{x:225,y:580,w:30,h:30},keys:{left:false,right:false,fire:false},lastTime:0,spawnTimer:0,spawned:0,levelTarget:10,boss:null,lastShot:0};
+window.__state=Game;
+var levels=[{target:10,speed:70,interval:900,type:'small'},{target:14,speed:95,interval:750,type:'mix'},{target:18,speed:120,interval:620,type:'mix'},{target:1,speed:55,interval:99999,type:'boss'}];
+
+function resetGame(){
+  Game.state='waiting'; Game.score=0; Game.lives=3; Game.level=1; Game.bullets=[]; Game.enemies=[];
+  Game.ship.x=225; Game.ship.y=580; Game.keys.left=Game.keys.right=Game.keys.fire=false;
+  Game.spawnTimer=0; Game.spawned=0; Game.boss=null; Game.lastShot=0; applyLevel();
+  msg.textContent='Détruis les vagues ennemies'; startButton.textContent='JOUER'; startScreen.style.display='flex'; draw();
+}
+function applyLevel(){ var c=levels[Game.level-1]; Game.levelTarget=c.target; Game.spawned=0; Game.spawnTimer=0; Game.boss=null; }
+function startGame(){
+  if (Game.state==='playing') return;
+  if (Game.state==='gameover'||Game.state==='victory'){ Game.score=0; Game.lives=3; Game.level=1; Game.bullets=[]; Game.enemies=[]; Game.boss=null; Game.ship.x=225; Game.ship.y=580; applyLevel(); }
+  Game.state='playing'; startScreen.style.display='none'; Game.lastTime=performance.now(); requestAnimationFrame(loop);
+}
+function resizeCanvas(){ var s=Math.min(window.innerWidth/W, window.innerHeight/H); canvas.style.width=(W*s)+'px'; canvas.style.height=(H*s)+'px'; }
+function spawnEnemy(){
+  var c=levels[Game.level-1];
+  if (c.type==='boss'){ if(!Game.boss){ Game.boss={x:170,y:60,w:140,h:70,hp:20,maxHp:20,speed:c.speed,dir:1,type:'boss'}; Game.enemies.push(Game.boss); Game.spawned=1; } return; }
+  if (Game.spawned>=Game.levelTarget) return;
+  var type=(c.type==='mix' && Math.random()<0.35)?'medium':'small';
+  var size=type==='medium'?34:26, hp=type==='medium'?2:1;
+  Game.enemies.push({x:20+Math.random()*(W-40-size), y:-size, w:size, h:size, hp:hp, speed:c.speed*(0.85+Math.random()*0.3), type:type});
+  Game.spawned++;
+}
+function shoot(){ var now=performance.now(); if(!Game.lastShot||now-Game.lastShot>220){ Game.bullets.push({x:Game.ship.x+Game.ship.w/2-3,y:Game.ship.y-8,w:6,h:14,speed:420}); Game.lastShot=now; } }
+function update(dt){
+  if (Game.state!=='playing') return;
+  var sp=260; if(Game.keys.left) Game.ship.x-=sp*dt; if(Game.keys.right) Game.ship.x+=sp*dt;
+  if(Game.ship.x<0) Game.ship.x=0; if(Game.ship.x>W-Game.ship.w) Game.ship.x=W-Game.ship.w;
+  if(Game.keys.fire) shoot();
+  var c=levels[Game.level-1]; Game.spawnTimer+=dt*1000;
+  if (Game.spawned<Game.levelTarget && Game.spawnTimer>=c.interval){ Game.spawnTimer=0; spawnEnemy(); }
+  if (c.type==='boss' && !Game.boss && Game.spawned===0) spawnEnemy();
+  for (var i=Game.bullets.length-1;i>=0;i--){ var b=Game.bullets[i]; b.y-=b.speed*dt; if(b.y+b.h<0) Game.bullets.splice(i,1); }
+  for (var j=Game.enemies.length-1;j>=0;j--){
+    var e=Game.enemies[j];
+    if(e.type==='boss'){ e.x+=e.speed*e.dir*dt; if(e.x<10||e.x+e.w>W-10) e.dir*=-1; e.y+=12*dt; if(e.y>140) e.y=140; }
+    else { e.y+=e.speed*dt; }
+    var hit=false;
+    for (var k=Game.bullets.length-1;k>=0;k--){ var bb=Game.bullets[k];
+      if(bb.x<e.x+e.w && bb.x+bb.w>e.x && bb.y<e.y+e.h && bb.y+bb.h>e.y){ Game.bullets.splice(k,1); e.hp--; if(e.hp<=0){ Game.score+=(e.type==='boss'?200:10); Game.enemies.splice(j,1); if(e.type==='boss'){ endGame(true); return; } } hit=true; break; } }
+    if(hit) continue;
+    e=Game.enemies[j]; if(!e) continue;
+    if(e.x<Game.ship.x+Game.ship.w && e.x+e.w>Game.ship.x && e.y<Game.ship.y+Game.ship.h && e.y+e.h>Game.ship.y){ Game.enemies.splice(j,1); loseLife(e.type==='boss'); if(Game.state!=='playing') return; continue; }
+    if(e.type!=='boss' && e.y>H){ Game.enemies.splice(j,1); loseLife(false); if(Game.state!=='playing') return; }
+  }
+  if (Game.state==='playing' && Game.level<4 && Game.spawned>=Game.levelTarget && Game.enemies.length===0){ Game.level++; applyLevel(); }
+}
+function loseLife(fromBoss){ Game.lives--; if(Game.lives<=0){ endGame(false); } else { Game.ship.x=225; if(fromBoss && Game.boss){ Game.boss.y=60; Game.boss.x=170; } } }
+function endGame(victory){ Game.state=victory?'victory':'gameover'; msg.textContent=(victory?'Victoire ! Score: ':'Game Over - Score: ')+Game.score; startButton.textContent='REJOUER'; startScreen.style.display='flex'; }
+function draw(){
+  ctx.clearRect(0,0,W,H); ctx.fillStyle='#050814'; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#fff'; for(var s=0;s<40;s++){ ctx.fillRect((s*97)%W, (s*53 + Math.floor(Game.score/10)*2)%H, 2, 2); }
+  ctx.fillStyle='#4cf'; ctx.fillRect(Game.ship.x,Game.ship.y,Game.ship.w,Game.ship.h); ctx.fillStyle='#9ef'; ctx.fillRect(Game.ship.x+12,Game.ship.y-8,6,10);
+  ctx.fillStyle='#ff0'; for(var i=0;i<Game.bullets.length;i++){ var b=Game.bullets[i]; ctx.fillRect(b.x,b.y,b.w,b.h); }
+  for(var j=0;j<Game.enemies.length;j++){ var e=Game.enemies[j];
+    if(e.type==='boss'){ ctx.fillStyle='#c33'; ctx.fillRect(e.x,e.y,e.w,e.h); ctx.fillStyle='#f88'; ctx.fillRect(e.x+20,e.y+20,100,20); ctx.fillStyle='#400'; ctx.fillRect(e.x,e.y-12,e.w,8); ctx.fillStyle='#0f0'; ctx.fillRect(e.x,e.y-12,e.w*(e.hp/e.maxHp),8); }
+    else if(e.type==='medium'){ ctx.fillStyle='#f90'; ctx.fillRect(e.x,e.y,e.w,e.h); }
+    else { ctx.fillStyle='#7f5'; ctx.fillRect(e.x,e.y,e.w,e.h); }
+  }
+  ctx.fillStyle='#fff'; ctx.font='20px Arial'; ctx.textAlign='left'; ctx.fillText('Score: '+Game.score,10,28); ctx.fillText('Vies: '+Game.lives,10,52); ctx.textAlign='right'; ctx.fillText('Niveau: '+Game.level,W-10,28);
+}
+function loop(ts){ if(Game.state!=='playing'){ draw(); return; } var dt=Math.min((ts-Game.lastTime)/1000,0.05); Game.lastTime=ts; update(dt); draw(); if(Game.state==='playing') requestAnimationFrame(loop); }
+function handleKey(e){
+  var down=e.type==='keydown';
+  if(e.key==='ArrowLeft'||e.key==='q'||e.key==='Q') Game.keys.left=down;
+  if(e.key==='ArrowRight'||e.key==='d'||e.key==='D') Game.keys.right=down;
+  if(e.key===' '||e.code==='Space'){ Game.keys.fire=down; e.preventDefault(); }
+  if(down && (Game.state==='gameover'||Game.state==='victory') && e.key==='Enter') startGame();
+}
+function handleTouch(e){
+  if(e.target===startButton) return; e.preventDefault();
+  var t=e.touches[0];
+  if(e.type==='touchend'||e.type==='touchcancel'||!t){ Game.keys.left=false; Game.keys.right=false; Game.keys.fire=false; return; }
+  var rect=canvas.getBoundingClientRect(), x=(t.clientX-rect.left)*(W/rect.width);
+  Game.keys.left=x < W/2; Game.keys.right=x >= W/2; Game.keys.fire=true;
+}
+function bindStart(e){ e.preventDefault(); e.stopPropagation(); startGame(); }
+function init(){
+  startButton.addEventListener('click', bindStart);
+  startButton.addEventListener('touchstart', bindStart, {passive:false});
+  window.addEventListener('keydown', handleKey); window.addEventListener('keyup', handleKey);
+  canvas.addEventListener('touchstart', handleTouch, {passive:false});
+  canvas.addEventListener('touchmove', handleTouch, {passive:false});
+  canvas.addEventListener('touchend', handleTouch, {passive:false});
+  canvas.addEventListener('touchcancel', handleTouch, {passive:false});
+  window.addEventListener('resize', resizeCanvas); resizeCanvas(); resetGame();
+}
+init();
+</script>
+</body>
+</html>
