@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>RUE DE LA FUREUR</title><style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:#0a0a12;color:#fff;font-family:monospace;overflow:hidden;display:flex;justify-content:center;align-items:center;height:100dvh}
+#wrap{position:relative;width:min(100%,177.7dvh);max-width:960px;aspect-ratio:16/9;background:#111}
+canvas{width:100%;height:100%;display:block;image-rendering:pixelated;background:#1a1a2e}
+#hud{position:absolute;top:0;left:0;right:0;padding:8px 10px;display:flex;gap:12px;justify-content:space-between;font-size:13px;text-shadow:1px 1px 0 #000;pointer-events:none;z-index:5}
+.bar{width:140px;height:12px;background:#300;border:2px solid #fff;display:inline-block;vertical-align:middle}
+#hp,#bhp{display:block}#hp{height:100%;background:#2ecc71;width:100%}#bhp{height:100%;background:#e74c3c;width:100%}
+#touch{position:absolute;inset:0;display:none;pointer-events:none;z-index:6}
+.btn{position:absolute;pointer-events:auto;background:rgba(255,255,255,.18);border:2px solid rgba(255,255,255,.7);border-radius:50%;color:#fff;font-weight:bold;display:flex;align-items:center;justify-content:center;user-select:none;touch-action:none}
+#dpad{left:10px;bottom:10px;width:130px;height:130px;position:absolute}
+.d{width:42px;height:42px;font-size:18px}
+#dl{left:0;top:44px}#dr{right:0;top:44px}#du{left:44px;top:0}#dd{left:44px;bottom:0}
+.act{width:56px;height:56px;bottom:58px}#bJ{right:150px;background:rgba(255,80,80,.5)}#bK{right:82px;bottom:88px;background:rgba(80,200,255,.5)}#bL{right:18px;background:rgba(255,220,0,.5);color:#000}
+#msg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:rgba(0,0,0,.72);z-index:10;padding:16px}
+h1{font-size:clamp(22px,5vw,44px);color:#ffe600;letter-spacing:2px;text-shadow:3px 3px 0 #c0392b}h2{color:#ffe600}
+p{margin:8px 0;line-height:1.5;font-size:13px}button{margin-top:10px;padding:12px 22px;background:#ffe600;border:0;font-family:monospace;font-weight:bold;font-size:16px;cursor:pointer}
+@media(max-width:700px){#hud{font-size:11px}.bar{width:90px}}@media(pointer:coarse),(max-width:700px){#touch{display:block}}
+</style></head><body><div id="wrap">
+<canvas id="c" width="960" height="540"></canvas>
+<div id="hud"><div>❤️ <span class="bar"><span id="hp"></span></span> <span id="score">SCORE 0</span></div><div id="bossHud" style="display:none">BOSS <span class="bar"><span id="bhp"></span></span></div><div>NIV 1 • <span id="left">ENNEMIS: 8</span></div></div>
+<div id="touch"><div id="dpad"><div class="btn d" id="du">▲</div><div class="btn d" id="dd">▼</div><div class="btn d" id="dl">◀</div><div class="btn d" id="dr">▶</div></div>
+<div class="btn act" id="bJ">J<br>FRAPPE</div><div class="btn act" id="bK">K<br>SAUT</div><div class="btn act" id="bL">L<br>PIED</div></div>
+<div id="msg"><h1>RUE DE LA FUREUR</h1><p><b>Épinal, 1987.</b> Max doit traverser la rue et dégommer le gang des Vautours.<br>Flèches / ZQSD = bouger &nbsp;•&nbsp; <b>J</b> Poing &nbsp;•&nbsp; <b>K</b> Saut &nbsp;•&nbsp; <b>L</b> Pied<br>Ramasse : <span style="color:#ccc">▬ Barre</span> • <span style="color:#0ff">🔪 Couteau</span> • <span style="color:#0f0">+ Soin</span><br>Sur mobile : utilise la croix + les boutons.</p><button onclick="start()">▶ JOUER</button><p id="endTxt"></p></div>
+</div><script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');ctx.imageSmoothingEnabled=false;
+let keys={},running=false,over=false,win=false,score=0,camX=0,shake=0,frame=0,spawned=0,toSpawn=8,boss=null,hitStop=0;
+const WORLD=2600,GROUND_Y=430,FLOOR_TOP=340;
+const P={z:0,x:80,y:400,w:28,h:52,hp:100,max:100,face:1,vy:0,onGround:true,atk:0,atkType:0,cool:0,weapon:null,wTime:0,hurt:0,walk:0};
+let enemies=[],items=[],parts=[],floats=[];
+function rnd(a,b){return a+Math.random()*(b-a)}
+function rect(a,b){return Math.abs(a.x-b.x)<(a.w+b.w)/2+6&&Math.abs(a.y-b.y)<22}
+function spawnEnemy(type,x){
+  let e={type,x,y:rnd(360,430),w:28,h:52,hp:type==0?28:type==1?45:70,face:-1,vy:0,atk:0,cool:rnd(30,80),hurt:0,walk:Math.random()*6,speed:type==0?1.1:type==1?0.75:1.35,score:type==0?100:type==1?200:300,dead:false};
+  enemies.push(e);return e;
+}
+function spawnBoss(){boss={type:3,x:2350,y:400,w:44,h:72,hp:260,max:260,face:-1,vy:0,atk:0,cool:40,hurt:0,walk:0,speed:1,score:2000,dead:false};enemies.push(boss);document.getElementById('bossHud').style.display='block';}
+function drop(x,y){let r=Math.random();if(r<.28)items.push({kind:r<.14?'heal':r<.21?'bar':'knife',x,y:y,vy:-4});}
+function addFloat(x,y,t,c){floats.push({x,y,t,c,life:40})}
+function start(){document.getElementById('msg').style.display='none';running=true;over=false;win=false;score=0;camX=0;spawned=0;enemies=[];items=[];parts=[];floats=[];Object.assign(P,{x:80,y:400,z:0,onGround:true,hp:100,weapon:null,wTime:0,vy:0,atk:0,cool:0,hurt:0});boss=null;document.getElementById('bossHud').style.display='none';requestAnimationFrame(loop);}
+function gameOver(t){running=false;over=true;document.getElementById('endTxt').innerHTML=t+'<br>Score final : '+score;document.getElementById('msg').style.display='flex';document.querySelector('#msg h1').textContent=t.includes('VICTOIRE')?'VICTOIRE !':'GAME OVER';document.querySelector('#msg button').textContent='↻ REJOUER';}
+function hurt(e,d,fromX){if(e.hurt>0||e.dead)return;e.hp-=d;e.hurt=12;e.x+=(e.x>fromX?8:-8);for(let i=0;i<6;i++)parts.push({x:e.x,y:e.y-20,vx:rnd(-2,2),vy:rnd(-4,0),life:20,c:'#ff0'});if(e.hp<=0){e.dead=true;score+=e.score;addFloat(e.x,e.y-60,'+'+e.score,'#ffe600');drop(e.x,e.y);if(e===boss){win=true;gameOver('🏆 VICTOIRE ! Max a nettoyé la rue !')}}}
+function playerAttack(){if(P.cool>0||P.atk>0)return;P.atk=10;P.atkType=(keys['l']||keys['L'])?'kick':'punch';P.cool=18;let dmg=P.atkType==='kick'?14:10;if(P.weapon==='bar')dmg+=10;if(P.weapon==='knife')dmg+=18;let rx=P.x+P.face*32;enemies.forEach(e=>{if(!e.dead&&Math.abs(e.x-rx)<30&&Math.abs(e.y-P.y)<28){hurt(e,dmg,P.x);hitStop=3;}});}
+function update(){
+  frame++;if(hitStop>0){hitStop--;return;}
+  let dx=0,dy=0;if(keys['arrowleft']||keys['q']||keys['a'])dx=-1;if(keys['arrowright']||keys['d'])dx=1;if(keys['arrowup']||keys['z']||keys['w'])dy=-1;if(keys['arrowdown']||keys['s'])dy=1;
+  if(dx) P.face=dx;
+  let sp=2.6;if(dx||dy)P.walk+=0.22;
+  P.x=Math.max(20,Math.min(WORLD-20,P.x+dx*sp));P.y=Math.max(FLOOR_TOP,Math.min(GROUND_Y,P.y+dy*1.7));
+  if((keys['k'])&&P.onGround){P.vy=11;P.onGround=false;}
+  if(!P.onGround){P.z+=P.vy;P.vy-=0.7;if(P.z<=0){P.z=0;P.onGround=true;P.vy=0;}}
+  // visuel saut : on utilise y comme sol, on dessine avec offset
+  if(P.cool>0)P.cool--;if(P.atk>0)P.atk--;if(P.hurt>0)P.hurt--;if(P.wTime>0&&--P.wTime===0)P.weapon=null;
+  if(P.x>camX+700)camX=Math.min(WORLD-960,P.x-700);if(P.x<camX+80)camX=Math.max(0,P.x-80);
+  // spawn progressif
+  if(spawned<toSpawn&&P.x>spawned*220+200){spawnEnemy(spawned%3,Math.min(WORLD-100,P.x+620));spawned++;}
+  if(spawned>=toSpawn&&enemies.filter(e=>!e.dead).length===0&&!boss&&P.x>1900)spawnBoss();
+  enemies.forEach(e=>{
+    if(e.dead)return;if(e.hurt>0)e.hurt--;e.walk+=0.15;
+    let d=P.x-e.x,dyy=P.y-e.y;
+    if(e.atk>0){e.atk--;if(e.atk===5&&Math.abs(d)<38&&Math.abs(dyy)<24&&P.hurt<=0){P.hp-=e.type===3?12:e.type===1?9:6;P.hurt=18;shake=6;if(P.hp<=0){P.hp=0;gameOver('💀 GAME OVER — Les Vautours ont gagné...');}}}
+    else if(Math.abs(d)<36&&Math.abs(dyy)<22&&e.cool<=0){e.atk=12;e.face=d>0?1:-1;e.cool=50;}
+    else {if(e.cool>0)e.cool--;let mv=0;if(Math.abs(d)>30)mv=Math.sign(d)*e.speed;else if(Math.abs(dyy)>8)mv=0;e.face=d>0?1:-1;e.x+=mv;e.y+=Math.sign(dyy)*(Math.abs(dyy)>6?e.speed*0.6:0);e.y=Math.max(FLOOR_TOP,Math.min(GROUND_Y,e.y));}
+  });
+  items.forEach(it=>{if(it.vy){it.y+=it.vy;it.vy+=0.5;if(it.y>=430)it.vy=0}if(Math.abs(it.x-P.x)<24&&Math.abs(it.y-P.y)<24){if(it.kind==='heal'){P.hp=Math.min(100,P.hp+30);addFloat(P.x,P.y-60,'+30 PV','#0f0')}else{P.weapon=it.kind;P.wTime=900;addFloat(P.x,P.y-60,it.kind==='bar'?'BARRE !':'COUTEAU !','#0ff')}it.taken=true;score+=50;}});
+  items=items.filter(i=>!i.taken);enemies=enemies.filter(e=>!e.dead||e===boss);
+  parts.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=0.3;p.life--});parts=parts.filter(p=>p.life>0);floats.forEach(f=>{f.y-=1;f.life--});floats=floats.filter(f=>f.life>0);
+  document.getElementById('hp').style.width=P.hp+'%';document.getElementById('score').textContent='SCORE '+score;document.getElementById('left').textContent=boss?'BOSS !':('ENNEMIS: '+(toSpawn-spawned+enemies.filter(e=>!e.dead).length));
+  if(boss)document.getElementById('bhp').style.width=Math.max(0,boss.hp/boss.max*100)+'%';
+}
+function px(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(Math.round(x),Math.round(y),w,h)}
+function drawChar(x,y,face,walk,atk,atkType,hurt,type,weapon){
+  let sx=x-camX,skin=type===3?'#8b5a2b':type===2?'#e8b88a':type===1?'#c68642':'#ffcc99',shirt=type===0?'#c0392b':type===1?'#2ecc71':type===2?'#9b59b6':type===3?'#111':'#2563eb',pants=type===3?'#000':'#222',scale=type===3?1.35:1;
+  if(hurt>0&&Math.floor(frame/3)%2===0)return;
+  let leg=Math.sin(walk*4)*4,air=P===undefined?0:0;
+  // ombre
+  ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(sx-14,y+2+(type===-1?P.z:0),28,6);
+  px(sx-10,y-52*scale,20,26*scale,shirt); // torse
+  px(sx-10,y-26*scale+leg*0.3,8,26*scale,pants);px(sx+2,y-26*scale-leg*0.3,8,26*scale,pants);
+  px(sx-11,y-68*scale,22,16,skin); // tete
+  px(sx-11,y-68*scale,22,5,'#111'); // cheveux
+  px(sx+(face>0?4:-12),y-64*scale,5,4,'#000'); // oeil
+  let ax=sx+face*10,ay=y-48*scale;
+  if(atk>0){let ext=atkType==='kick'?26:20;if(atkType==='kick'){px(sx+face*6,y-22,face>0?26:-26,8,pants);px(sx+face*28,y-22,8,8,'#fff')}else{px(ax,ay,face>0?ext:-ext,8,skin);if(weapon==='bar')px(ax+face*16,ay-2,22,5,'#aaa');if(weapon==='knife')px(ax+face*16,ay,14,4,'#0ff');}}
+  else {px(ax,ay,10,8,skin);if(weapon==='bar')px(ax,ay+6,4,20,'#aaa');if(weapon==='knife')px(ax,ay+6,3,14,'#0ff');}
+}
+function draw(){
+  ctx.clearRect(0,0,960,540);
+  let sh=shake>0?(Math.random()*shake-shake/2):0;if(shake>0)shake--;
+  ctx.save();ctx.translate(sh,0);
+  // ciel + immeubles
+  px(0,0,960,340,'#1e1e3a');for(let i=0;i<12;i++){let bx=i*220-camX*0.3%2600;let bx2=((i*220-camX*0.3)%2600+2600)%2600-200;px(bx2,80,170,260,'#2a2a4a');for(let yy=100;yy<300;yy+=32)for(let xx=10;xx<150;xx+=28)px(bx2+xx,yy,14,16,((i*7+yy*3+xx)%5===0)?'#ffe600':'#111');}
+  px(0,300,960,40,'#333');px(0,340,960,200,'#444'); // trottoir + rue
+  for(let i=0;i<30;i++){let lx=i*100-camX%3000;px(((i*100-camX)%3000+3000)%3000-100,335,70,6,'#ffe600')}
+  // profondeur : lignes
+  ctx.strokeStyle='rgba(255,255,255,.15)';ctx.beginPath();ctx.moveTo(0,360);ctx.lineTo(960,360);ctx.moveTo(0,430);ctx.lineTo(960,430);ctx.stroke();
+  // items
+  items.forEach(it=>{let sx=it.x-camX;if(it.kind==='heal'){px(sx-10,it.y-30,20,20,'#fff');px(sx-3,it.y-30,6,20,'#e74c3c');px(sx-10,it.y-23,20,6,'#e74c3c')}else if(it.kind==='bar')px(sx-16,it.y-12,32,6,'#ccc');else px(sx-8,it.y-12,16,5,'#0ff')});
+  let all=[...enemies,{isP:true,x:P.x,y:P.y}].sort((a,b)=>a.y-b.y);
+  all.forEach(o=>{if(o.isP)drawChar(P.x,P.y-P.z,P.face,P.walk,P.atk,P.atkType,P.hurt,-1,P.weapon);else if(!o.dead)drawChar(o.x,o.y,o.face,o.walk,o.atk,o.type===3?'punch':'punch',o.hurt,o.type,null);});
+  // saut visuel simple : si en l'air, on décale déjà via y (sol), on ajoute ombre déjà faite
+  parts.forEach(p=>px(p.x-camX,p.y,p.life>10?4:2,4,p.c));
+  floats.forEach(f=>{ctx.fillStyle=f.c;ctx.font='bold 16px monospace';ctx.fillText(f.t,f.x-camX-20,f.y)});
+  // nom + aide
+  ctx.fillStyle='#fff';ctx.font='bold 14px monospace';ctx.fillText('MAX',P.x-camX-14,P.y-78);
+  if(boss&&!boss.dead){ctx.fillStyle='#e74c3c';ctx.font='bold 16px monospace';ctx.fillText('KORG',boss.x-camX-18,boss.y-104)}
+  ctx.restore();
+  if(!running&&!over&&!win){ctx.fillStyle='rgba(0,0,0,.4)';ctx.fillRect(0,0,960,540)}
+}
+function loop(){if(!running)return;update();draw();requestAnimationFrame(loop)}
+// clavier
+addEventListener('keydown',e=>{let k=e.key.toLowerCase();keys[k]=true;if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();if(k==='j')playerAttack();if(k==='l'){keys['l']=true;playerAttack();}if(k==='k'&&P.onGround){P.vy=11;P.onGround=false;}});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
+function bindTouch(id,key){let el=document.getElementById(id);let on=e=>{e.preventDefault();keys[key]=true;if(key==='j'||key==='l')playerAttack();if(key==='k'&&P.onGround){P.vy=11;P.onGround=false;}};let off=e=>{e.preventDefault();keys[key]=false};el.addEventListener('touchstart',on,{passive:false});el.addEventListener('touchend',off);el.addEventListener('touchcancel',off);el.addEventListener('mousedown',on);el.addEventListener('mouseup',off);}
+bindTouch('du','arrowup');bindTouch('dd','arrowdown');bindTouch('dl','arrowleft');bindTouch('dr','arrowright');bindTouch('bJ','j');bindTouch('bK','k');bindTouch('bL','l');
+draw();
+</script></body></html>
