@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Micro Course - Course de jouets</title>
+<style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #1a1a2e; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; font-family: 'Segoe UI', Arial, sans-serif; }
+    canvas { display: block; border-radius: 8px; box-shadow: 0 0 40px rgba(0, 0, 0, 0.7); max-width: 100vw; max-height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+<script>
+const CANVAS_W = 900;
+const CANVAS_H = 650;
+const TOTAL_LAPS = 3;
+const TABLE_W = 1600;
+const TABLE_H = 1200;
+const TRACK_POINTS = [
+    { x: 300,  y: 250 }, { x: 700,  y: 200 }, { x: 1100, y: 220 }, { x: 1350, y: 400 },
+    { x: 1300, y: 700 }, { x: 1050, y: 900 }, { x: 750,  y: 950 }, { x: 450,  y: 880 },
+    { x: 250,  y: 700 }, { x: 200,  y: 450 }
+];
+const TRACK_WIDTH = 70;
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const dist = (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1);
+function angleTo(x1, y1, x2, y2) { return Math.atan2(y2 - y1, x2 - x1); }
+function normalizeAngle(a) {
+    while (a > Math.PI) a -= 2 * Math.PI;
+    while (a < -Math.PI) a += 2 * Math.PI;
+    return a;
+}
+function getSmoothTrack(points, segmentsPerEdge = 12) {
+    const result = [];
+    const n = points.length;
+    for (let i = 0; i < n; i++) {
+        const p0 = points[(i - 1 + n) % n];
+        const p1 = points[i];
+        const p2 = points[(i + 1) % n];
+        const p3 = points[(i + 2) % n];
+        for (let t = 0; t < segmentsPerEdge; t++) {
+            const u = t / segmentsPerEdge;
+            const u2 = u * u;
+            const u3 = u2 * u;
+            const x = 0.5 * ((2 * p1.x) + (-p0.x + p2.x) * u +
+                (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * u2 +
+                (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * u3);
+            const y = 0.5 * ((2 * p1.y) + (-p0.y + p2.y) * u +
+                (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * u2 +
+                (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * u3);
+            result.push({ x, y });
+        }
+    }
+    return result;
+}
+const SMOOTH_TRACK = getSmoothTrack(TRACK_POINTS, 14);
+const TRACK_LEN = SMOOTH_TRACK.length;
+const DECOR = [
+    { type: 'pencil', x: 150, y: 150, angle: 0.4, length: 180, color: '#f4c542' },
+    { type: 'pencil', x: 1450, y: 1000, angle: -0.8, length: 160, color: '#e74c3c' },
+    { type: 'pencil', x: 1450, y: 180, angle: 2.2, length: 150, color: '#3498db' },
+    { type: 'cereal', x: 100, y: 1000, radius: 28, color: '#e67e22' },
+    { type: 'cereal', x: 150, y: 1050, radius: 22, color: '#d35400' },
+    { type: 'cereal', x: 80,  y: 1060, radius: 20, color: '#e67e22' },
+    { type: 'cereal', x: 1480, y: 600, radius: 26, color: '#c0392b' },
+    { type: 'cereal', x: 1520, y: 640, radius: 20, color: '#e74c3c' },
+    { type: 'stain', x: 800, y: 1150, radius: 55, color: 'rgba(139, 69, 19, 0.25)' },
+    { type: 'stain', x: 400, y: 130,  radius: 40, color: 'rgba(60, 60, 60, 0.18)' },
+    { type: 'stain', x: 1350, y: 500, radius: 35, color: 'rgba(139, 69, 19, 0.2)' },
+    { type: 'eraser', x: 1200, y: 1100, angle: 0.3, w: 60, h: 28, color: '#f8a5c2' },
+    { type: 'ruler', x: 900, y: 80, angle: 0.05, length: 300, color: '#a8d8ea' },
+    { type: 'coin', x: 1500, y: 300, radius: 22, color: '#f1c40f' },
+    { type: 'coin', x: 60, y: 650, radius: 18, color: '#f39c12' }
+];
+class Car {
+    constructor(x, y, angle, color, isPlayer = false, name = '') {
+        this.x = x; this.y = y; this.angle = angle; this.color = color;
+        this.isPlayer = isPlayer; this.name = name;
+        this.vx = 0; this.vy = 0; this.speed = 0; this.steer = 0;
+        this.maxSpeed = isPlayer ? 4.2 : 3.6;
+        this.accel = isPlayer ? 0.14 : 0.10;
+        this.brakeForce = 0.22;
+        this.friction = 0.96;
+        this.turnSpeed = isPlayer ? 0.055 : 0.045;
+        this.grip = isPlayer ? 0.88 : 0.85;
+        this.lap = 0;
+        this.nextCheckpoint = 0;
+        this.finished = false;
+        this.finishTime = 0;
+        this.rank = 1;
+        this.targetWaypoint = 0;
+    }
+    update(input, dt) {
+        const throttle = (input.up ? 1 : 0) - (input.down ? 1 : 0);
+        const steerInput = (input.left ? -1 : 0) + (input.right ? 1 : 0);
+        const dirX = Math.cos(this.angle);
+        const dirY = Math.sin(this.angle);
+        if (throttle > 0) {
+            this.vx += dirX * this.accel * throttle;
+            this.vy += dirY * this.accel * throttle;
+        } else if (throttle < 0) {
+            const brake = this.brakeForce * throttle;
+            this.vx += dirX * brake;
+            this.vy += dirY * brake;
+        }
+        const speedFactor = Math.min(1, Math.hypot(this.vx, this.vy) / 2);
+        this.angle += steerInput * this.turnSpeed * speedFactor;
+        const newDirX = Math.cos(this.angle);
+        const newDirY = Math.sin(this.angle);
+        const forwardSpeed = this.vx * newDirX + this.vy * newDirY;
+        const lateralX = this.vx - forwardSpeed * newDirX;
+        const lateralY = this.vy - forwardSpeed * newDirY;
+        this.vx = forwardSpeed * newDirX + lateralX * this.grip;
+        this.vy = forwardSpeed * newDirY + lateralY * this.grip;
+        this.vx *= this.friction;
+        this.vy *= this.friction;
+        const spd = Math.hypot(this.vx, this.vy);
+        if (spd > this.maxSpeed) {
+            const ratio = this.maxSpeed / spd;
+            this.vx *= ratio;
+            this.vy *= ratio;
+        }
+        this.x += this.vx * dt;
+        this.y += this.vy * dt;
+        const margin = 30;
+        if (this.x < margin) { this.x = margin; this.vx = Math.abs(this.vx) * 0.5; }
+        if (this.x > TABLE_W - margin) { this.x = TABLE_W - margin; this.vx = -Math.abs(this.vx) * 0.5; }
+        if (this.y < margin) { this.y = margin; this.vy = Math.abs(this.vy) * 0.5; }
+        if (this.y > TABLE_H - margin) { this.y = TABLE_H - margin; this.vy = -Math.abs(this.vy) * 0.5; }
+        this.speed = Math.hypot(this.vx, this.vy);
+    }
+    draw(ctx) {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.angle);
+        ctx.fillStyle = 'rgba(0,0,0,0.25)';
+        ctx.beginPath(); ctx.roundRect(-14, -7, 30, 16, 4); ctx.fill();
+        ctx.fillStyle = this.color;
+        ctx.beginPath(); ctx.roundRect(-15, -9, 30, 18, 5); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.25)';
+        ctx.beginPath(); ctx.roundRect(-6, -6, 12, 12, 3); ctx.fill();
+        ctx.fillStyle = 'rgba(150, 200, 255, 0.7)';
+        ctx.beginPath(); ctx.moveTo(7, -6); ctx.lineTo(12, -4); ctx.lineTo(12, 4); ctx.lineTo(7, 6); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#fffde7';
+        ctx.beginPath(); ctx.arc(13, -5, 2, 0, Math.PI * 2); ctx.arc(13, 5, 2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#222';
+        ctx.fillRect(-10, -11, 6, 3); ctx.fillRect(-10, 8, 6, 3);
+        ctx.fillRect(4, -11, 6, 3); ctx.fillRect(4, 8, 6, 3);
+        if (this.isPlayer) {
+            ctx.fillStyle = '#fff';
+            ctx.beginPath(); ctx.arc(-10, 0, 2.5, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+    }
+}
+const canvas = document.getElementById('gameCanvas');
+canvas.width = CANVAS_W;
+canvas.height = CANVAS_H;
+const ctx = canvas.getContext('2d');
+let gameState = 'start';
+let countdownValue = 3;
+let countdownTimer = 0;
+let raceTime = 0;
+let cars = [];
+let playerCar = null;
+const keys = {};
+window.addEventListener('keydown', (e) => {
+    keys[e.key.toLowerCase()] = true;
+    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(e.key.toLowerCase())) e.preventDefault();
+    if (gameState === 'finished' && (e.key.toLowerCase() === 'r' || e.key === 'Enter')) initRace();
+    if (gameState === 'start' && (e.key === ' ' || e.key === 'Enter')) startCountdown();
+});
+window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+function initRace() {
+    const startIdx = 0;
+    const startPoint = SMOOTH_TRACK[startIdx];
+    const nextPoint = SMOOTH_TRACK[(startIdx + 1) % TRACK_LEN];
+    const startAngle = angleTo(startPoint.x, startPoint.y, nextPoint.x, nextPoint.y);
+    const gridOffsets = [ { dx: 0, dy: 0 }, { dx: 45, dy: -20 }, { dx: 45, dy: 20 }, { dx: 90, dy: 0 } ];
+    const colors = ['#e74c3c', '#3498db', '#2ecc71', '#f39c12'];
+    const names = ['VOUS', 'IA 1', 'IA 2', 'IA 3'];
+    cars = [];
+    for (let i = 0; i < 4; i++) {
+        const offset = gridOffsets[i];
+        const perpX = Math.cos(startAngle + Math.PI / 2);
+        const perpY = Math.sin(startAngle + Math.PI / 2);
+        const sx = startPoint.x + offset.dx * Math.cos(startAngle) + offset.dy * perpX;
+        const sy = startPoint.y + offset.dx * Math.sin(startAngle) + offset.dy * perpY;
+        const car = new Car(sx, sy, startAngle, colors[i], i === 0, names[i]);
+        car.lap = 0;
+        car.nextCheckpoint = 1;
+        cars.push(car);
+    }
+    playerCar = cars[0];
+    raceTime = 0;
+    countdownValue = 3;
+    countdownTimer = 0;
+    gameState = 'countdown';
+}
+function startCountdown() { initRace(); }
+const NUM_CHECKPOINTS = 12;
+const checkpoints = [];
+for (let i = 0; i < NUM_CHECKPOINTS; i++) {
+    const idx = Math.floor(i * TRACK_LEN / NUM_CHECKPOINTS);
+    checkpoints.push(SMOOTH_TRACK[idx]);
+}
+function checkCheckpoints(car) {
+    if (car.finished) return;
+    const cp = checkpoints[car.nextCheckpoint];
+    const d = dist(car.x, car.y, cp.x, cp.y);
+    if (d < 85) {
+        car.nextCheckpoint++;
+        if (car.nextCheckpoint >= NUM_CHECKPOINTS) {
+            car.nextCheckpoint = 0;
+            car.lap++;
+            if (car.lap >= TOTAL_LAPS) { car.finished = true; car.finishTime = raceTime; }
+        }
+    }
+}
+function updateAI(car, dt) {
+    let closestIdx = 0;
+    let closestDist = Infinity;
+    for (let i = 0; i < TRACK_LEN; i++) {
+        const p = SMOOTH_TRACK[i];
+        const d = dist(car.x, car.y, p.x, p.y);
+        if (d < closestDist) { closestDist = d; closestIdx = i; }
+    }
+    const lookAhead = 6;
+    const targetIdx = (closestIdx + lookAhead) % TRACK_LEN;
+    const target = SMOOTH_TRACK[targetIdx];
+    const targetAngle = angleTo(car.x, car.y, target.x, target.y);
+    let angleDiff = normalizeAngle(targetAngle - car.angle);
+    const input = { up: true, down: false, left: angleDiff < -0.08, right: angleDiff > 0.08 };
+    if (Math.abs(angleDiff) > 1.2) { input.up = false; input.down = true; }
+    car.update(input, dt);
+}
+function update(dt) {
+    if (gameState === 'countdown') {
+        countdownTimer += dt / 60;
+        if (countdownTimer > 1) {
+            countdownTimer = 0;
+            countdownValue--;
+            if (countdownValue <= 0) { gameState = 'racing'; raceTime = 0; }
+        }
+        return;
+    }
+    if (gameState !== 'racing') return;
+    raceTime += dt / 60;
+    for (const car of cars) {
+        if (car.isPlayer) {
+            const input = {
+                up: keys['arrowup'] || keys['z'] || keys['w'],
+                down: keys['arrowdown'] || keys['s'],
+                left: keys['arrowleft'] || keys['q'] || keys['a'],
+                right: keys['arrowright'] || keys['d']
+            };
+            car.update(input, dt);
+        } else {
+            updateAI(car, dt);
+        }
+        checkCheckpoints(car);
+    }
+    for (let i = 0; i < cars.length; i++) {
+        for (let j = i + 1; j < cars.length; j++) {
+            const a = cars[i], b = cars[j];
+            const d = dist(a.x, a.y, b.x, b.y);
+            if (d < 26 && d > 0) {
+                const overlap = 26 - d;
+                const nx = (b.x - a.x) / d;
+                const ny = (b.y - a.y) / d;
+                a.x -= nx * overlap * 0.5; a.y -= ny * overlap * 0.5;
+                b.x += nx * overlap * 0.5; b.y += ny * overlap * 0.5;
+                const tmpVx = a.vx, tmpVy = a.vy;
+                a.vx = b.vx * 0.6 + tmpVx * 0.4;
+                a.vy = b.vy * 0.6 + tmpVy * 0.4;
+                b.vx = tmpVx * 0.6 + b.vx * 0.4;
+                b.vy = tmpVy * 0.6 + b.vy * 0.4;
+            }
+        }
+    }
+    const sorted = [...cars].sort((a, b) => {
+        if (a.finished && b.finished) return a.finishTime - b.finishTime;
+        if (a.finished) return -1;
+        if (b.finished) return 1;
+        if (a.lap !== b.lap) return b.lap - a.lap;
+        if (a.nextCheckpoint !== b.nextCheckpoint) return b.nextCheckpoint - a.nextCheckpoint;
+        return 0;
+    });
+    sorted.forEach((car, idx) => car.rank = idx + 1);
+    if (playerCar.finished) gameState = 'finished';
+}
+function drawTable(ctx, camX, camY) {
+    ctx.fillStyle = '#8b5a2b';
+    ctx.fillRect(0, 0, TABLE_W, TABLE_H);
+    ctx.strokeStyle = 'rgba(60, 30, 10, 0.15)';
+    ctx.lineWidth = 2;
+    for (let y = 0; y < TABLE_H; y += 40) {
+        ctx.beginPath();
+        for (let x = 0; x <= TABLE_W; x += 20) {
+            const yy = y + Math.sin(x * 0.01 + y * 0.005) * 8;
+            if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+        }
+        ctx.stroke();
+    }
+    ctx.strokeStyle = '#5c3a1a';
+    ctx.lineWidth = 24;
+    ctx.strokeRect(12, 12, TABLE_W - 24, TABLE_H - 24);
+    ctx.strokeStyle = '#7a4f2a';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(12, 12, TABLE_W - 24, TABLE_H - 24);
+}
+function drawDecor(ctx) {
+    for (const d of DECOR) {
+        ctx.save();
+        ctx.translate(d.x, d.y);
+        if (d.angle) ctx.rotate(d.angle);
+        if (d.type === 'pencil') {
+            ctx.fillStyle = d.color;
+            ctx.fillRect(-d.length / 2, -6, d.length, 12);
+            ctx.fillStyle = '#f5deb3';
+            ctx.beginPath(); ctx.moveTo(d.length / 2, -6); ctx.lineTo(d.length / 2 + 18, 0); ctx.lineTo(d.length / 2, 6); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = '#333';
+            ctx.beginPath(); ctx.arc(d.length / 2 + 16, 0, 3, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#f8a5c2';
+            ctx.fillRect(-d.length / 2 - 10, -6, 10, 12);
+            ctx.fillStyle = 'rgba(255,255,255,0.2)';
+            ctx.fillRect(-d.length / 2, -4, d.length, 3);
+        } else if (d.type === 'cereal') {
+            ctx.fillStyle = d.color;
+            ctx.beginPath(); ctx.arc(0, 0, d.radius, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = 'rgba(0,0,0,0.15)';
+            ctx.beginPath(); ctx.arc(0, 0, d.radius * 0.45, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = 'rgba(255,255,255,0.2)';
+            ctx.beginPath(); ctx.arc(-d.radius * 0.3, -d.radius * 0.3, d.radius * 0.3, 0, Math.PI * 2); ctx.fill();
+        } else if (d.type === 'stain') {
+            ctx.fillStyle = d.color;
+            ctx.beginPath();
+            for (let i = 0; i < 12; i++) {
+                const a = (i / 12) * Math.PI * 2;
+                const r = d.radius * (0.7 + Math.sin(i * 2.3) * 0.3);
+                const px = Math.cos(a) * r;
+                const py = Math.sin(a) * r;
+                if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            ctx.closePath(); ctx.fill();
+        } else if (d.type === 'eraser') {
+            ctx.fillStyle = d.color;
+            ctx.beginPath(); ctx.roundRect(-d.w / 2, -d.h / 2, d.w, d.h, 4); ctx.fill();
+            ctx.fillStyle = 'rgba(255,255,255,0.3)';
+            ctx.fillRect(-d.w / 2 + 4, -d.h / 2 + 3, d.w - 8, 4);
+        } else if (d.type === 'ruler') {
+            ctx.fillStyle = d.color;
+            ctx.fillRect(-d.length / 2, -8, d.length, 16);
+            ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+            ctx.lineWidth = 1;
+            for (let i = -d.length / 2 + 10; i < d.length / 2; i += 10) {
+                ctx.beginPath(); ctx.moveTo(i, -8); ctx.lineTo(i, -3); ctx.stroke();
+            }
+            ctx.fillStyle = 'rgba(0,0,0,0.5)';
+            ctx.font = '8px Arial';
+            for (let i = -d.length / 2 + 30; i < d.length / 2; i += 40) {
+                ctx.fillText(Math.round((i + d.length / 2) / 10), i - 3, 6);
+            }
+        } else if (d.type === 'coin') {
+            ctx.fillStyle = d.color;
+            ctx.beginPath(); ctx.arc(0, 0, d.radius, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(0, 0, d.radius - 3, 0, Math.PI * 2); ctx.stroke();
+            ctx.fillStyle = 'rgba(255,255,255,0.4)';
+            ctx.beginPath(); ctx.arc(-d.radius * 0.3, -d.radius * 0.3, d.radius * 0.35, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+    }
+}
+function drawTrack(ctx) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+    ctx.lineWidth = TRACK_WIDTH + 8;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < TRACK_LEN; i++) {
+        const p = SMOOTH_TRACK[i];
+        if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.strokeStyle = '#4a4a4a';
+    ctx.lineWidth = TRACK_WIDTH;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([12, 12]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+}
+function drawCheckpoints(ctx) {
+    for (let i = 0; i < checkpoints.length; i++) {
+        const cp = checkpoints[i];
+        ctx.save();
+        ctx.translate(cp.x, cp.y);
+        ctx.fillStyle = '#555';
+        ctx.fillRect(-1, -20, 2, 20);
+        ctx.fillStyle = i === 0 ? '#e74c3c' : '#3498db';
+        ctx.beginPath(); ctx.moveTo(1, -20); ctx.lineTo(12, -16); ctx.lineTo(1, -12); ctx.closePath(); ctx.fill();
+        ctx.restore();
+    }
+}
+function drawHUD(ctx) {
+    const lap = Math.min(playerCar.lap + 1, TOTAL_LAPS);
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.beginPath(); ctx.roundRect(15, 15, 180, 70, 8); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 14px Arial';
+    ctx.textAlign = 'left';
+    ctx.fillText('TOUR', 28, 38);
+    ctx.font = 'bold 28px Arial';
+    ctx.fillText(`${lap}/${TOTAL_LAPS}`, 28, 68);
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.beginPath(); ctx.roundRect(CANVAS_W - 200, 15, 185, 50, 8); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 14px Arial';
+    ctx.fillText('TEMPS', CANVAS_W - 188, 36);
+    ctx.font = 'bold 22px monospace';
+    const mins = Math.floor(raceTime / 60);
+    const secs = Math.floor(raceTime % 60);
+    const ms = Math.floor((raceTime % 1) * 100);
+    ctx.fillText(`${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(ms).padStart(2, '0')}`, CANVAS_W - 188, 60);
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.beginPath(); ctx.roundRect(CANVAS_W - 200, 80, 185, 130, 8); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 13px Arial';
+    ctx.fillText('CLASSEMENT', CANVAS_W - 188, 100);
+    const sorted = [...cars].sort((a, b) => a.rank - b.rank);
+    for (let i = 0; i < sorted.length; i++) {
+        const c = sorted[i];
+        ctx.fillStyle = c.color;
+        ctx.beginPath(); ctx.arc(CANVAS_W - 180, 118 + i * 22, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = c.isPlayer ? '#ffeb3b' : '#fff';
+        ctx.font = (c.isPlayer ? 'bold ' : '') + '12px Arial';
+        ctx.fillText(`${i + 1}. ${c.name}`, CANVAS_W - 168, 122 + i * 22);
+        ctx.fillStyle = '#aaa';
+        ctx.font = '11px Arial';
+        ctx.textAlign = 'right';
+        ctx.fillText(`T${Math.min(c.lap + 1, TOTAL_LAPS)}`, CANVAS_W - 22, 122 + i * 22);
+        ctx.textAlign = 'left';
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.beginPath(); ctx.roundRect(15, CANVAS_H - 60, 180, 45, 8); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 12px Arial';
+    ctx.fillText('VITESSE', 28, CANVAS_H - 42);
+    const speedPct = playerCar.speed / playerCar.maxSpeed;
+    ctx.fillStyle = '#333';
+    ctx.beginPath(); ctx.roundRect(28, CANVAS_H - 35, 150, 12, 6); ctx.fill();
+    ctx.fillStyle = speedPct > 0.8 ? '#e74c3c' : speedPct > 0.5 ? '#f39c12' : '#2ecc71';
+    ctx.beginPath(); ctx.roundRect(28, CANVAS_H - 35, 150 * speedPct, 12, 6); ctx.fill();
+}
+function drawStartScreen(ctx) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.fillStyle = '#f1c40f';
+    ctx.font = 'bold 52px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('MICRO COURSE', CANVAS_W / 2, CANVAS_H / 2 - 80);
+    ctx.fillStyle = '#fff';
+    ctx.font = '20px Arial';
+    ctx.fillText('Course de voitures de jouet', CANVAS_W / 2, CANVAS_H / 2 - 35);
+    ctx.font = '16px Arial';
+    ctx.fillStyle = '#ccc';
+    ctx.fillText('Flèches ou ZQSD / WASD pour conduire', CANVAS_W / 2, CANVAS_H / 2 + 20);
+    ctx.fillText('3 tours - Battez les 3 voitures IA !', CANVAS_W / 2, CANVAS_H / 2 + 50);
+    const blink = Math.sin(Date.now() * 0.005) > 0;
+    if (blink) {
+        ctx.fillStyle = '#2ecc71';
+        ctx.font = 'bold 24px Arial';
+        ctx.fillText('APPUYEZ SUR ESPACE POUR COMMENCER', CANVAS_W / 2, CANVAS_H / 2 + 120);
+    }
+}
+function drawCountdown(ctx) {
+    if (gameState !== 'countdown') return;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const cx = CANVAS_W / 2;
+    const cy = CANVAS_H / 2;
+    if (countdownValue > 0) {
+        const scale = 1 + (1 - countdownTimer) * 0.5;
+        ctx.translate(cx, cy);
+        ctx.scale(scale, scale);
+        ctx.fillStyle = countdownValue === 3 ? '#e74c3c' : countdownValue === 2 ? '#f39c12' : '#f1c40f';
+        ctx.font = 'bold 120px Arial';
+        ctx.fillText(countdownValue, 0, 0);
+    } else {
+        ctx.fillStyle = '#2ecc71';
+        ctx.font = 'bold 90px Arial';
+        ctx.fillText('GO !', cx, cy);
+    }
+    ctx.restore();
+}
+function drawFinishScreen(ctx) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.75)';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#f1c40f';
+    ctx.font = 'bold 48px Arial';
+    ctx.fillText('COURSE TERMINÉE !', CANVAS_W / 2, 100);
+    const sorted = [...cars].sort((a, b) => a.rank - b.rank);
+    const startY = 180;
+    for (let i = 0; i < sorted.length; i++) {
+        const c = sorted[i];
+        const y = startY + i * 70;
+        ctx.fillStyle = i === 0 ? '#f1c40f' : i === 1 ? '#bdc3c7' : i === 2 ? '#cd7f32' : '#95a5a6';
+        ctx.font = 'bold 36px Arial';
+        ctx.textAlign = 'right';
+        ctx.fillText(`${i + 1}`, CANVAS_W / 2 - 120, y + 35);
+        ctx.fillStyle = c.color;
+        ctx.beginPath(); ctx.arc(CANVAS_W / 2 - 80, y + 20, 14, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = c.isPlayer ? '#ffeb3b' : '#fff';
+        ctx.font = 'bold 26px Arial';
+        ctx.textAlign = 'left';
+        ctx.fillText(c.name, CANVAS_W / 2 - 50, y + 30);
+        ctx.fillStyle = '#aaa';
+        ctx.font = '20px monospace';
+        if (c.finished) {
+            const m = Math.floor(c.finishTime / 60);
+            const s = Math.floor(c.finishTime % 60);
+            const ms = Math.floor((c.finishTime % 1) * 100);
+            ctx.fillText(`${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(2, '0')}`, CANVAS_W / 2 + 100, y + 30);
+        } else {
+            ctx.fillText('—', CANVAS_W / 2 + 100, y + 30);
+        }
+    }
+    const btnW = 220;
+    const btnH = 55;
+    const btnX = CANVAS_W / 2 - btnW / 2;
+    const btnY = CANVAS_H - 100;
+    ctx.fillStyle = '#2ecc71';
+    ctx.beginPath(); ctx.roundRect(btnX, btnY, btnW, btnH, 10); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 24px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('REJOUER', CANVAS_W / 2, btnY + 36);
+    ctx.fillStyle = '#aaa';
+    ctx.font = '14px Arial';
+    ctx.fillText('ou appuyez sur R / Entrée', CANVAS_W / 2, btnY + btnH + 25);
+}
+let lastTime = 0;
+function gameLoop(timestamp) {
+    const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
+    lastTime = timestamp;
+    update(dt * 60);
+    ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+    let camX, camY;
+    if (playerCar && (gameState === 'racing' || gameState === 'countdown' || gameState === 'finished')) {
+        camX = playerCar.x - CANVAS_W / 2;
+        camY = playerCar.y - CANVAS_H / 2;
+        camX = clamp(camX, 0, TABLE_W - CANVAS_W);
+        camY = clamp(camY, 0, TABLE_H - CANVAS_H);
+    } else {
+        camX = (TABLE_W - CANVAS_W) / 2;
+        camY = (TABLE_H - CANVAS_H) / 2;
+    }
+    ctx.save();
+    ctx.translate(-camX, -camY);
+    drawTable(ctx, camX, camY);
+    drawDecor(ctx);
+    drawTrack(ctx);
+    drawCheckpoints(ctx);
+    const sortedCars = [...cars].sort((a, b) => a.y - b.y);
+    for (const car of sortedCars) car.draw(ctx);
+    ctx.restore();
+    if (gameState === 'racing' || gameState === 'countdown') drawHUD(ctx);
+    if (gameState === 'countdown') drawCountdown(ctx);
+    if (gameState === 'start') drawStartScreen(ctx);
+    if (gameState === 'finished') drawFinishScreen(ctx);
+    requestAnimationFrame(gameLoop);
+}
+initRace();
+gameState = 'start';
+if (!CanvasRenderingContext2D.prototype.roundRect) {
+    CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, r) {
+        if (w < 2 * r) r = w / 2;
+        if (h < 2 * r) r = h / 2;
+        this.moveTo(x + r, y);
+        this.arcTo(x + w, y, x + w, y + h, r);
+        this.arcTo(x + w, y + h, x, y + h, r);
+        this.arcTo(x, y + h, x, y, r);
+        this.arcTo(x, y, x + w, y, r);
+        this.closePath();
+        return this;
+    };
+}
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>
