@@ -670,8 +670,8 @@
   window.__pixel.hideBubbleLater = function(){ clearTimeout(say._t); saySticky=false; say._t=setTimeout(function(){ bubble.classList.remove('on'); }, 3200); };
 })();
 </script>
-<script src="pixel_weights.js"></script>
-<script src="pixel_gpt.js"></script>
+<script src="pixel_weights.js?v=5"></script>
+<script src="pixel_gpt.js?v=5"></script>
 <script>
 (function(){
   var form=document.getElementById('form'), msg=document.getElementById('msg'), send=document.getElementById('send');
@@ -764,8 +764,8 @@
     window.__pixel.setBubble('…');
     if(!window.__pixel.isBusy()) window.__pixel.setState('think');
     var got = '';
-    var useModel = /[?&]modele=1/.test(location.search);
-    var run = useModel ? function(p,d){ PixelGPT.sayAsync(q, {temperature:0.7}, p, d); } : function(p,d){ kidSay(q,p,d); };
+    var useModel = !!window.PixelGPT && !/[?&]regles=1/.test(location.search); // v5 : le vrai modèle répond ; les règles restent en secours
+    var run = useModel ? function(p,d){ PixelGPT.sayAsync(q, {temperature:0.3}, p, d); } : function(p,d){ kidSay(q,p,d); };
     try {
       run(function(t){
         got = t || '';
