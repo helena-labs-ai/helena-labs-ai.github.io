@@ -555,6 +555,10 @@
 
     const LOCK_DELAY = 500;
     const MAX_LOCK_RESETS = 15;
+    const MAX_FLOOR_KICKS = 2;
+    let floorKicks = 0;
+    const holdCancelers = [];
+    const musicNodes = new Set();
     const ITEM_FALL_MS = 180;
     const ITEM_LIFE = 12000;
     const MAX_ITEMS_PER_CLEAR = 3;
@@ -790,6 +794,8 @@
         gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
         osc.connect(gain);
         gain.connect(musicGain);
+        musicNodes.add(osc);
+        osc.onended = () => { musicNodes.delete(osc); osc.disconnect(); gain.disconnect(); };
         osc.start(t0);
         osc.stop(t0 + dur + 0.03);
       } catch (e) {}
@@ -853,6 +859,8 @@
         musicTimer = null;
       }
       setMusicGain(0);
+      musicNodes.forEach(n => { try { n.stop(); } catch (e) {} });
+      musicNodes.clear();
     }
 
     let animTime = 0;
@@ -1054,17 +1062,28 @@
       const oldMatrix = player.matrix;
       const oldX = player.pos.x;
       const rotated = rotateMatrix(oldMatrix);
-      const kicks = [0, 1, -1, 2, -2];
-      for (let i = 0; i < kicks.length; ++i) {
-        player.matrix = rotated;
-        player.pos.x = oldX + kicks[i];
-        if (!collide(arena, player)) {
-          resetLock();
-          soundRotate();
-          draw();
-          return;
+      const kicks = [0, 1, -1, 2, -2, 3, -3];
+      const oldY = player.pos.y;
+      // remontée permise au sol : bornée au gain de hauteur, deux fois par pièce
+      const lift = floorKicks < MAX_FLOOR_KICKS ? Math.max(0, rotated.length - oldMatrix.length) : 0;
+      for (let up = 0; up <= lift; ++up) {
+        for (let i = 0; i < kicks.length; ++i) {
+          const k = kicks[i];
+          // la pièce tournée garde au moins une ancienne colonne (pas de saut de mur)
+          if (k >= oldMatrix[0].length || k + rotated[0].length <= 0) continue;
+          player.matrix = rotated;
+          player.pos.x = oldX + k;
+          player.pos.y = oldY - up;
+          if (!collide(arena, player)) {
+            if (up) floorKicks++;
+            resetLock();
+            soundRotate();
+            draw();
+            return;
+          }
         }
       }
+      player.pos.y = oldY;
       player.matrix = oldMatrix;
       player.pos.x = oldX;
     }
@@ -1122,6 +1141,7 @@
     function endGame() {
       if (gameOver) return;
       gameOver = true;
+      holdCancelers.forEach(f => f());
       gameRunning = false;
       gamePaused = false;
       pausedByVisibility = false;
@@ -1197,6 +1217,7 @@
       dropCounter = 0;
       lockTimer = 0;
       lockResets = 0;
+      floorKicks = 0;
       drawHold();
       drawNext();
 
@@ -1394,6 +1415,16 @@
         }
       });
       removeRows(rows);
+      if (player.matrix && collide(arena, player)) {
+        const y0 = player.pos.y;
+        const tries = [rows.length];
+        for (let d = 1; d < ROWS; d++) tries.push(d, -d);
+        for (const d of tries) {
+          player.pos.y = y0 + d;
+          if (!collide(arena, player)) break;
+          player.pos.y = y0;
+        }
+      }
       player.lines += rows.length;
       const oldLevel = level;
       level = Math.floor(player.lines / 10) + 1;
@@ -1883,6 +1914,7 @@
     function pauseGame() {
       if (!gameRunning || gamePaused || gameOver) return;
       gamePaused = true;
+      holdCancelers.forEach(f => f());
       stopLoop();
       stopMusic();
       soundPause();
@@ -1909,6 +1941,7 @@
         return;
       }
       stopLoop();
+      holdCancelers.forEach(f => f());
       arena.forEach(row => row.fill(0));
       special.forEach(row => row.fill(false));
       items = [];
@@ -2065,6 +2098,7 @@
         if (event.detail === 0) act();
       });
       window.addEventListener('blur', up);
+      holdCancelers.push(up);
     }
 
     function bindTapButton(button, action, canRun) {
